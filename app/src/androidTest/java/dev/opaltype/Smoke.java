@@ -23,8 +23,9 @@ public final class Smoke extends Instrumentation {
         var report = new Bundle();
         try {
             checkDictionary();
+            checkBangla();
             checkMedia();
-            report.putString("stream", "\nFreeDict, Unicode emoji, local GIF import and linked favourite checks passed.\n");
+            report.putString("stream", "\nFreeDict, Bangla, Unicode emoji, local GIF import and linked favourite checks passed.\n");
             finish(Activity.RESULT_OK, report);
         } catch (Exception | AssertionError failure) {
             report.putString("stream", "\n" + android.util.Log.getStackTraceString(failure));
@@ -39,6 +40,14 @@ public final class Smoke extends Instrumentation {
         check(data.translate(true, "chat").stream().anyMatch(item -> item.text().equals("cat")),
                 "French → English dictionary entry");
         check(data.emoji().stream().anyMatch(item -> item.symbol().equals("🇨🇦")), "Unicode emoji asset");
+    }
+
+    private void checkBangla() throws Exception {
+        var bangla = new KeyboardData(getTargetContext()).bangla();
+        check(bangla.candidates("porikkha").get(0).equals("পরীক্ষা"), "Bangla typing uses packaged lexicon");
+        check(bangla.candidates("boi").equals(java.util.List.of("বই", "বউ", "boi")),
+                "Bangla ranks ambiguous spellings and keeps Latin text");
+        check(bangla.glide("brishti").equals("বৃষ্টি"), "Bangla glide uses packaged lexicon");
     }
 
     private void checkMedia() throws Exception {

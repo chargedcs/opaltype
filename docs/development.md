@@ -23,11 +23,11 @@ curl -fL https://unicode.org/Public/17.0.0/emoji/emoji-test.txt -o work/data/emo
 python3 scripts/build-data.py
 ```
 
-The English and French keyboard lists start with regional overrides. Common words are ranked by frequency and completions are indexed. The glide decoder ranks touch paths against a local lexicon. Bangla uses phonetic rules, a small preferred-spelling list, and a candidate to keep the Latin original. Bangla glide currently searches the preferred-spelling list. The keyboard offers suggestions above the keys. Apple-only system integrations and editor-owned features such as cross-device clipboard and touch selection handles depend on the platform or host app.
+The English and French keyboard lists start with regional overrides. Common words are ranked by frequency and completions are indexed. The glide decoder ranks touch paths against a local lexicon. Bangla uses 89,370 Latin spellings from the bundled Dakshina training lexicon for ranked word candidates and glide typing. A small local list keeps familiar Bangladeshi spellings such as ভালো, and the phonetic rules cover words the lexicon lacks. The Latin original stays selectable. The asset builder reads the archived upstream Bangla word list from `docs/sources/`. The keyboard offers suggestions above the keys. Apple-only system integrations and editor-owned features such as cross-device clipboard and touch selection handles depend on the platform or host app.
 
 ## Device checks
 
-The Android smoke runner opens the packaged dictionaries and emoji data, imports a synthetic GIF and reads back its shared URI, and checks that a synthetic KLIPY favourite stores a reference.
+The Android smoke runner opens the packaged bilingual dictionary, Bangla lexicon and emoji data, imports a synthetic GIF and reads back its shared URI, and checks that a synthetic KLIPY favourite stores a reference.
 
 ```sh
 ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
@@ -45,7 +45,7 @@ The optional KLIPY integration uses its published search, posts, and register-sh
 
 A 720 × 1348 Android 37 Cuttlefish guest with 2 vCPUs and guest SwiftShader ran the signed debug build. After opening the stock Messaging editor and warming the keyboard, 80 synthetic taps produced 77 reported frames. Android `gfxinfo` reported 15 ms median and 29 ms p95. The median and p95 exclude app startup. The JVM benchmark with 48,240 English words measured about 0.21 ms p95 per two queries on the test host for the glide decoder. Run `tests/EngineBenchmark.java` with the engine classes and project root as the working directory to repeat the JVM measurements.
 
-The final build and lint passed for debug and release. Cuttlefish verified typing in three languages, an English glide, composition across hide/show, and translations inserted in both directions. The smoke runner checked the bundled emoji, local GIF import and Android content-URI readback, and saved references with a fixture. Live KLIPY requests need an API key. Dictation depends on a compatible on-device recognizer. Physical-device latency remains unmeasured.
+The final build and lint passed for debug and release. An Android keyboard check verified `porikkha` → `পরীক্ষা`, selection of the second candidate `বউ` for `boi`, and gliding `dui` → `দুই`. Cuttlefish verified typing in three languages, an English glide, composition across hide/show, and translations inserted in both directions. The smoke runner checked the bundled emoji, local GIF import and Android content-URI readback, and saved references with a fixture. Live KLIPY requests need an API key. Dictation depends on a compatible on-device recognizer. Physical-device latency remains unmeasured.
 
 ## Signing and releases
 

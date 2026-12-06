@@ -3,6 +3,7 @@ package dev.opaltype;
 
 import android.content.Context;
 
+import dev.opaltype.engine.Bangla;
 import dev.opaltype.engine.Lexicon;
 
 import java.io.BufferedReader;
@@ -30,6 +31,12 @@ final class KeyboardData {
             for (String line; (line = input.readLine()) != null;) words.add(line);
         }
         return new Lexicon(words);
+    }
+
+    Bangla bangla() throws IOException {
+        try (var input = read("bangla.pack")) {
+            return Bangla.read(input);
+        }
     }
 
     List<Translation> translate(boolean french, String word) throws IOException {

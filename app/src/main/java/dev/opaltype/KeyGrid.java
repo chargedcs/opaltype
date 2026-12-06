@@ -269,14 +269,16 @@ final class KeyGrid extends LinearLayout {
             }
             case MotionEvent.ACTION_MOVE -> {
                 if (beganOnLetter && Math.hypot(event.getX()-downX,event.getY()-downY) > slop*2.1 &&
-                        event.getEventTime() - event.getDownTime() < 370 &&
-                        record(event.getX(), event.getY()) && trace.length() > 1) {
-                    gliding = true;
-                    trail.reset();
-                    trail.moveTo(downX, downY);
-                    trail.lineTo(event.getX(), event.getY());
-                    invalidate();
-                    return true;
+                        event.getEventTime() - event.getDownTime() < 370) {
+                    recordMotion(event);
+                    if (trace.length() > 1) {
+                        gliding = true;
+                        trail.reset();
+                        trail.moveTo(downX, downY);
+                        trail.lineTo(event.getX(), event.getY());
+                        invalidate();
+                        return true;
+                    }
                 }
             }
             default -> { }
@@ -287,10 +289,7 @@ final class KeyGrid extends LinearLayout {
     @Override public boolean onTouchEvent(MotionEvent event) {
         if (!gliding) return super.onTouchEvent(event);
         if (event.getActionMasked() == MotionEvent.ACTION_MOVE) {
-            for (int i=0; i<event.getHistorySize(); i++) {
-                record(event.getHistoricalX(i), event.getHistoricalY(i));
-            }
-            record(event.getX(), event.getY());
+            recordMotion(event);
             trail.lineTo(event.getX(), event.getY());
         } else if (event.getActionMasked() == MotionEvent.ACTION_UP ||
                 event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
@@ -303,6 +302,13 @@ final class KeyGrid extends LinearLayout {
         }
         invalidate();
         return true;
+    }
+
+    private void recordMotion(MotionEvent event) {
+        for (int i=0; i<event.getHistorySize(); i++) {
+            record(event.getHistoricalX(i), event.getHistoricalY(i));
+        }
+        record(event.getX(), event.getY());
     }
 
     private boolean record(float x, float y) {

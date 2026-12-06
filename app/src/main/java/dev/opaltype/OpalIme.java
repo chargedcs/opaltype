@@ -81,7 +81,7 @@ public final class OpalIme extends InputMethodService {
     private ToolsPanel panel;
     private Language language = Language.EN;
     private Lexicon english, french;
-    private final Lexicon banglaGlide = new Lexicon(Bangla.latinWords());
+    private Bangla bangla = new Bangla();
     private EditorInfo editor;
     private SpeechRecognizer speech;
     private List<String> candidates = List.of();
@@ -115,6 +115,17 @@ public final class OpalIme extends InputMethodService {
                 Lexicon model = data.lexicon("fr");
                 main.post(() -> { french = model; updateCandidates(); });
             } catch (java.io.IOException exception) { android.util.Log.e("Opaltype", "French data unavailable", exception); }
+            try {
+                Bangla model = data.bangla();
+                main.post(() -> {
+                    bangla = model;
+                    var connection = getCurrentInputConnection();
+                    if (language == Language.BN && composing.length() > 0 && connection != null) {
+                        showComposition(connection);
+                    }
+                    updateCandidates();
+                });
+            } catch (java.io.IOException exception) { android.util.Log.e("Opaltype", "Bangla data unavailable", exception); }
         });
     }
 
@@ -548,13 +559,12 @@ public final class OpalIme extends InputMethodService {
     }
 
     void glide(String trace) {
-        var model = language == Language.BN ? banglaGlide : lexicon();
-        if (model == null || trace.length() < 2 || panel.isOpen()) return;
-        String decoded = model.glide(trace);
+        if (trace.length() < 2 || panel.isOpen()) return;
+        var model = lexicon();
+        String decoded = language == Language.BN ? bangla.glide(trace) : model == null ? "" : model.glide(trace);
         if (decoded.isEmpty()) return;
         flush(false);
-        String value = uppercase() ? matchCase("A", decoded) : decoded;
-        if (language == Language.BN) value = Bangla.candidates(value).get(0);
+        String value = language != Language.BN && uppercase() ? matchCase("A", decoded) : decoded;
         commitDirect(value + " ");
         previousWord = value.toLowerCase(Locale.ROOT);
         glideWord = value + " ";
@@ -565,7 +575,7 @@ public final class OpalIme extends InputMethodService {
 
     private void showComposition(InputConnection ic) {
         String text = composing.toString();
-        String display = language == Language.BN ? Bangla.candidates(text).get(0) : text;
+        String display = language == Language.BN ? bangla.candidates(text).get(0) : text;
         ic.setComposingText(display, 1);
     }
 
@@ -591,7 +601,7 @@ public final class OpalIme extends InputMethodService {
         String raw = composing.toString();
         String output = raw;
         if (language == Language.BN) {
-            output = Bangla.candidates(raw).get(0);
+            output = bangla.candidates(raw).get(0);
         } else if (allowCorrection && !privateEditor && prefs.getBoolean("autocorrect", true)) {
             String shortcut = prefs.getString("replace:" + raw.toLowerCase(Locale.ROOT), null);
             if (shortcut == null && raw.equalsIgnoreCase("omw")) shortcut = "On my way!";
@@ -675,7 +685,7 @@ public final class OpalIme extends InputMethodService {
                     : language == Language.FR ? FR_NEXT.getOrDefault(previousWord, FR_START)
                     : EN_NEXT.getOrDefault(previousWord, EN_START);
         } else if (language == Language.BN) {
-            candidates = Bangla.candidates(raw);
+            candidates = bangla.candidates(raw);
         } else {
             var top = new ArrayList<String>();
             top.add(raw);

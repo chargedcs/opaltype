@@ -64,6 +64,33 @@ def freedict(metadata, pair, version):
         raise ValueError(f"Too few translations for {pair}: {len(entries)}")
     lines(f"{pair}.pack", sorted(set(entries), key=lambda entry: (entry.casefold(), entry)))
 
+def bangla():
+    with gzip.open(root / "docs/sources/dakshina-bn-train.tsv.gz", "rt", encoding="utf-8") as training:
+        pairs = {}
+        for line in training:
+            native, latin, votes = line.rstrip("\n").split("\t")
+            native = unicodedata.normalize("NFC", native)
+            latin = latin.casefold()
+            if not re.fullmatch("[a-z]{1,40}", latin) or not native:
+                continue
+            if not all(0x0980 <= ord(letter) <= 0x09FF and
+                       unicodedata.category(letter)[0] in "LM" for letter in native):
+                continue
+            pairs[latin, native] = max(int(votes), pairs.get((latin, native), 0))
+    if len(pairs) < 50_000:
+        raise ValueError(f"Incomplete Dakshina Bangla lexicon: {len(pairs)}")
+    ranked = sorted(pairs, key=lambda pair: (-pairs[pair], pair))
+    rows = []
+    limits = {}
+    for latin, native in ranked:
+        listed = limits.get(latin, 0)
+        if listed == 2:
+            continue
+        limits[latin] = listed + 1
+        rows.append(f"{latin}\t{native}")
+    lines("bangla.pack", rows)
+
+
 def emojis():
     category = ""
     rows = []
@@ -87,3 +114,4 @@ metadata = json.loads((source / "freedict.json").read_text())
 freedict(metadata, "eng-fra", "0.1.6")
 freedict(metadata, "fra-eng", "0.4.1")
 emojis()
+bangla()

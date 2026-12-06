@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Unlicense
 package dev.opaltype.engine;
 
+import java.io.BufferedReader;
+import java.io.IOException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -49,24 +52,52 @@ public final class Bangla {
 
     private static final java.util.regex.Pattern LATIN = java.util.regex.Pattern.compile("[a-z]{1,40}");
 
-    private Bangla() {}
+    private final Map<String, List<String>> spellings;
+    private final Lexicon glideWords;
 
-    public static List<String> latinWords() {
-        var words = new ArrayList<>(COMMON.keySet());
-        java.util.Collections.sort(words);
-        return words;
+    public Bangla() {
+        this(Map.of());
     }
 
-    public static List<String> candidates(String input) {
+    private Bangla(Map<String, List<String>> spellings) {
+        this.spellings = spellings;
+        var words = new ArrayList<>(COMMON.keySet());
+        java.util.Collections.sort(words);
+        words.addAll(spellings.keySet());
+        glideWords = new Lexicon(words);
+    }
+
+    public static Bangla read(BufferedReader input) throws IOException {
+        var spellings = new LinkedHashMap<String, List<String>>();
+        for (String line; (line = input.readLine()) != null;) {
+            String[] pair = line.split("\t", 2);
+            if (pair.length != 2 || !LATIN.matcher(pair[0]).matches() || pair[1].isEmpty()) {
+                throw new IOException("Invalid Bangla lexicon row");
+            }
+            spellings.computeIfAbsent(pair[0], key -> new ArrayList<>(2)).add(pair[1]);
+        }
+        return new Bangla(spellings);
+    }
+
+    public List<String> candidates(String input) {
         String word = input.toLowerCase(Locale.ROOT);
         if (!LATIN.matcher(word).matches()) return List.of(input);
         var result = new LinkedHashSet<String>();
-        if (COMMON.containsKey(word)) result.add(COMMON.get(word));
-        result.add(transcribe(word, false));
-        var limited = new ArrayList<String>(result);
-        if (limited.size() < 2 && word.indexOf('o') >= 0) result.add(transcribe(word, true));
+        String preferred = COMMON.get(word);
+        if (preferred != null) result.add(preferred);
+        for (String spelling : spellings.getOrDefault(word, List.of())) {
+            if (result.size() == 2) break;
+            result.add(spelling);
+        }
+        if (result.size() < 2) result.add(transcribe(word, false));
+        if (result.size() < 2 && word.indexOf('o') >= 0) result.add(transcribe(word, true));
         result.add(input);
         return List.copyOf(result);
+    }
+
+    public String glide(String trace) {
+        String decoded = glideWords.glide(trace);
+        return decoded.isEmpty() ? "" : candidates(decoded).get(0);
     }
 
     private static String transcribe(String word, boolean explicitO) {

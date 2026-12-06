@@ -30,7 +30,7 @@
 - **Appearance.** Follow the system or pick Light or Dark. The setup screen refracts its own backdrop around the cards.
 - **Typing.** Tap or glide, use long-press accents and symbols, and move the cursor by sliding across the spacebar. Includes optional haptics, clicks, autocorrection, local shortcuts, one-handed positioning, and light/dark themes.
 - **Canadian English and French.** Local suggestions use Canadian English spellings and French vocabulary with a Canadian overlay. Use the language key for explicit switching.
-- **Phonetic Bangla.** Type `ami` to compose `আমি`. Tap an alternative spelling or press space to accept the first candidate.
+- **Phonetic Bangla.** Type `porikkha` to compose `পরীক্ষা`, or glide in Bangla mode. Tap an alternative spelling or press space to accept the first candidate.
 - **Dictionary.** Look up a word in English or French and tap a translation to insert it. FreeDict data ships with the app for offline use.
 - **Emoji and clipboard.** Search Unicode emoji or browse categories and recent picks. Optional clipboard history keeps up to 20 snippets in memory and skips clips marked sensitive.
 - **GIFs and stickers.** Imports appear immediately in Favourites and work offline. Search KLIPY with your own API key. The star adds online results to the same Favourites menu and reloads them by ID when you're connected.
