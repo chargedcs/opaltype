@@ -54,44 +54,36 @@ final class Glass {
     }
 
     GradientDrawable panel(boolean translucent) {
-        int[] stops;
-        if (dark) {
-            stops = translucent ? new int[] {0xca2e2e2e, 0xed232323, 0xf4202020}
-                    : new int[] {0xff2b2b2b, 0xff212121, 0xff202020};
-        } else {
-            stops = translucent ? new int[] {0xc7f0f0f0, 0xe1e6e6e6, 0xf0eaeaea}
-                    : new int[] {0xffeeeeee, 0xffe6e6e6, 0xffeaeaea};
-        }
-        var surface = new GradientDrawable(GradientDrawable.Orientation.TL_BR, stops);
+        int fill = dark ? 0x202020 : 0xe9e9e9;
+        int opacity = translucent ? 0xf1000000 : 0xff000000;
+        var surface = new GradientDrawable();
+        surface.setColor(opacity | fill);
         surface.setCornerRadii(new float[] {dp(25),dp(25),dp(25),dp(25),0,0,0,0});
         surface.setStroke(dp(1), dark ? 0xff383838 : 0xffd5d5d5);
         return surface;
     }
 
     void styleKey(View view, boolean utility, boolean selected) {
-        int top;
-        int bottom;
+        int fill;
         if (selected) {
-            top = dark ? 0xff636363 : 0xffeeeeee;
-            bottom = dark ? 0xff525252 : 0xffdedede;
+            fill = dark ? 0xff5a5a5a : 0xffe6e6e6;
         } else if (utility) {
-            top = dark ? 0xff454545 : 0xfffdfdfd;
-            bottom = dark ? 0xff434343 : 0xfffbfbfb;
+            fill = dark ? 0xff434343 : 0xfffcfcfc;
         } else {
-            top = dark ? 0xff494949 : 0xffffffff;
-            bottom = dark ? 0xff464646 : 0xfffdfdfd;
+            fill = dark ? 0xff454545 : 0xffffffff;
         }
-        int rim = selected ? (dark ? 0xff707070 : 0xffb0b0b0) : dark ? 0xff535353 : 0xffe8e8e8;
+        int rim = selected ? (dark ? 0xff707070 : 0xffb0b0b0) : dark ? 0xff4c4c4c : 0xffe8e8e8;
         float radius = utility ? 11 : 8.5f;
         var state = new StateListDrawable();
         state.addState(new int[]{android.R.attr.state_pressed},
-                keyFace(pressed(top), pressed(bottom), rim, radius));
-        state.addState(new int[0], keyFace(top, bottom, rim, radius));
+                keyFace(pressed(fill), rim, radius));
+        state.addState(new int[0], keyFace(fill, rim, radius));
         view.setBackground(state);
     }
 
-    private GradientDrawable keyFace(int top, int bottom, int rim, float radius) {
-        var shape = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{top,bottom});
+    private GradientDrawable keyFace(int fill, int rim, float radius) {
+        var shape = new GradientDrawable();
+        shape.setColor(fill);
         shape.setCornerRadius(dp(radius));
         shape.setStroke(dp(0.65f),rim);
         return shape;

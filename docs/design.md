@@ -5,7 +5,7 @@ Opaltype uses original interface code and Inter Variable. The screenshot referen
 - The iPhone user guide's light Messages capture shows neutral glass behind pale keycaps, a three-part suggestion area and a quiet control row. Opaltype uses a cool neutral panel, smaller key rims and a flat suggestion row. [Apple light keyboard capture](https://support.apple.com/zh-sg/guide/iphone/iph6d01d862/ios)
 - Six Colors' iOS 27 release capture shows a translucent dark keyboard against a photograph. Its light type, row spacing, and sparse lower controls informed the dark palette, key proportions and accessory row. The active language sits at the lower trailing corner of the spacebar. Holding the spacebar opens an Opaltype card with a checkmark beside the active language. [iOS 27 dark keyboard capture](https://sixcolors.com/post/2026/09/ios-27-review-little-things-mean-a-lot/#performance-no-anxiety)
 - Glissend's light inbox has a pale blue field, low-contrast boundaries and a denser Inter headline. Its dark conversation uses a deep navy field with brighter ink and concentrated mint highlights. Opaltype's management screen uses the same Inter variable font. It refracts one shared neutral backdrop with a shallow directional edge lens and a visible card outline, while retaining Android's standard input and accessibility semantics. Setup actions and the selected appearance option use a flat white or charcoal fill with the same thin border and corner radius.
-- Android's compositor supplies cross-window blur when available. The keyboard falls back to a neutral tinted panel on devices or modes that disable it. The settings screen renders its own in-app colour field using AGSL on the hardware canvas and uses a solid fallback on a software canvas.
+- Android's compositor supplies cross-window blur when available. The keyboard uses a uniform neutral tint over the blur in both themes, with a matching opaque fill when blur is unavailable. The settings screen renders its own in-app colour field using AGSL on the hardware canvas and uses a solid fallback on a software canvas.
 
 ## Keyboard proportions
 
@@ -19,7 +19,9 @@ These portrait measurements use the visible display width to compare captures ac
 | Spacebar width | 47% | 47% | 47% |
 | Bottom of key row to screen edge | 20.0% | 17.7% | 19.6% |
 
-On the 720 px-wide Android emulator, the last key face ends 117 px above the gesture bar, down from 145 px in 0.1.4. Three-button navigation reserves its larger Android inset. Search reveals the same key grid beneath a panel sized to its content.
+On the 720 px-wide Android emulator, the last key face ends 117 px above the gesture bar, down from 145 px in 0.1.4. Three-button navigation reserves its larger Android inset. Search reveals the same key grid beneath a panel sized to its content. The Return icon stays visible in text fields and search panels. Android still receives the editor's requested action when typing in a host field.
+
+Across dark and light test editors, the median portrait panel tone near the suggestion row varied by 11 levels out of 255 in both themes, down from 24 in Dark and 31 in Light. In the dark reference, the median top-row glyph height is 3.8% of display width and the 123 label is 3.3%. In the matching Opaltype capture, they are 3.9% and 3.5%.
 
 ## Landscape keyboard
 

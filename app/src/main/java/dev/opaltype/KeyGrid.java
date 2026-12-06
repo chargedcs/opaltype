@@ -75,7 +75,7 @@ final class KeyGrid extends LinearLayout {
                 var row = row(side, 0);
                 digits.codePoints().forEach(cp -> ordinary(row, Character.toString(cp), height, 1));
                 if (digits.equals("789")) utility(row, "⌫", "Delete", height, 1, ime::delete);
-                if (digits.equals(extra)) utility(row, ime.enterLabel(), "Enter", height, 1, ime::enter);
+                if (digits.equals(extra)) enterKey(row, height, 1, false);
             }
             return;
         }
@@ -119,8 +119,7 @@ final class KeyGrid extends LinearLayout {
         glass.font(space, 570, 14);
         updateLanguage();
         setupSpacebar(space);
-        utility(bottom, ime.enterLabel(), search ? "Submit search" : "Enter",
-                height, flank, ime::enter);
+        enterKey(bottom, height, flank, search);
         if (landscape) {
             if (!ime.privateInput()) landscapeControls(bottom);
         } else {
@@ -170,13 +169,12 @@ final class KeyGrid extends LinearLayout {
 
     private void ordinary(LinearLayout row, String token, int height, float weight) {
         var key = glass.action(token, null, () -> ime.character(token));
-        int size = landscape ? 17 : 23;
-        key.setTextSize(size);
-        glass.font(key, 465, size);
+        boolean letter = token.length() == 1 && token.charAt(0) >= 'a' && token.charAt(0) <= 'z';
+        styleLegend(key, letter);
         key.setLetterSpacing(-0.025f);
         key.setTag(token);
         glass.styleKey(key, false, false);
-        if (token.length() == 1 && token.charAt(0) >= 'a' && token.charAt(0) <= 'z') letters.add(key);
+        if (letter) letters.add(key);
         if (ACCENTS.containsKey(token)) {
             key.setOnLongClickListener(view -> {
                 var menu = new PopupMenu(getContext(), view);
@@ -194,11 +192,24 @@ final class KeyGrid extends LinearLayout {
         glass.rowItem(row, key, height, weight, rowMargin);
     }
 
+    private void styleLegend(TextView key, boolean lowercase) {
+        int size = landscape ? 17 : lowercase ? 24 : 22;
+        key.setTextSize(size);
+        glass.font(key, 465, size);
+    }
+
+    private void enterKey(LinearLayout row, int height, float weight, boolean search) {
+        String description = search ? "Submit search" : ime.enterLabel();
+        if ("↵".equals(description)) description = "Return";
+        utility(row, "↵", description, height, weight, ime::enter);
+    }
+
     private KeyButton utility(LinearLayout row, String label, String description,
                              int height, float weight, Runnable action) {
         var key = glass.action(label, description, action);
-        if (label.equals("↵")) key.showGlyph(R.drawable.keyboard_return, glass.ink);
-        if (label.equals("⌫")) {
+        if (label.equals("↵")) {
+            key.showGlyph(R.drawable.keyboard_return, glass.ink);
+        } else if (label.equals("⌫")) {
             key.showGlyph(R.drawable.keyboard_delete, glass.ink);
             key.setOnTouchListener(new OnTouchListener() {
                 boolean repeated;
@@ -228,6 +239,10 @@ final class KeyGrid extends LinearLayout {
                     }
                 }
             });
+        } else if (!label.isEmpty()) {
+            int size = landscape ? 13 : 19;
+            key.setTextSize(size);
+            glass.font(key, 500, size);
         }
         glass.rowItem(row, key, height, weight, rowMargin);
         return key;
@@ -241,10 +256,14 @@ final class KeyGrid extends LinearLayout {
     }
 
     void updateShift() {
+        boolean uppercase = ime.uppercase();
         for (var letter : letters) {
             String value = (String) letter.getTag();
-            String label = ime.uppercase() ? value.toUpperCase(Locale.ROOT) : value;
-            if (!label.contentEquals(letter.getText())) letter.setText(label);
+            String label = uppercase ? value.toUpperCase(Locale.ROOT) : value;
+            if (!label.contentEquals(letter.getText())) {
+                letter.setText(label);
+                styleLegend(letter, !uppercase);
+            }
         }
         var shift = findViewWithTag("shift");
         if (shift instanceof KeyButton key) {
