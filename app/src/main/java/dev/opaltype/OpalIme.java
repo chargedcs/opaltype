@@ -557,6 +557,7 @@ public final class OpalIme extends InputMethodService {
     }
 
     private void setLanguage(Language value) {
+        if (language != value) stopSpeech();
         flush(false);
         language = value;
         prefs.edit().putString("language", value.name()).apply();
