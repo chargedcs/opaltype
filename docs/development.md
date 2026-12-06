@@ -38,6 +38,10 @@ adb shell am instrument -w dev.opaltype.test/dev.opaltype.Smoke
 
 Enable the keyboard on an Android 13+ device or emulator. Open a normal input field, a password field, and an editor that advertises GIF or image support. Exercise language switching, candidate replacement, long-press accents, typing into the password field, emoji, dictionary in both directions, import and delete, favourite restoration, dictation, and clipboard clearing. For rendering and key latency, measure frame times after repeated typing and gliding in light and dark mode. Keep test input fictional.
 
+### Accent gesture check
+
+Hold E and slide onto é or ê before lifting. Repeat by lifting on E and then tapping the alternative. Drag away from the strip and lift to cancel. Check the edge of the keyboard in both orientations, then glide across several ordinary letter keys to confirm that fast swipes still type.
+
 ### Dictation regression check
 
 Use a device with an on-device speech recognizer and the appropriate language models. Grant microphone access in Opaltype settings. Dictate into a plain editor, then into a GIF search field and confirm the transcript stays in that field. Switch languages while the mic is active and confirm the previous session ends without inserting a transcript. Focus a password field and confirm the mic is hidden.

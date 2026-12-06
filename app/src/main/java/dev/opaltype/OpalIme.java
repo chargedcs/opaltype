@@ -9,7 +9,6 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Rect;
-import android.graphics.drawable.GradientDrawable;
 import android.icu.text.BreakIterator;
 import android.inputmethodservice.InputMethodService;
 import android.os.Bundle;
@@ -244,6 +243,7 @@ public final class OpalIme extends InputMethodService {
 
     @Override public void onFinishInputView(boolean finishingInput) {
         clearPanelMotion();
+        if (grid != null) grid.dismissAlternates();
         if (languagePopup != null) languagePopup.dismiss();
         stopSpeech();
         restoreTypingKeys();
@@ -484,11 +484,7 @@ public final class OpalIme extends InputMethodService {
         scroll.addView(options);
         int width = Math.min(glass.dp(260), root.getWidth() - glass.dp(24));
         var popup = new PopupWindow(scroll, width, -2, true);
-        var face = new GradientDrawable();
-        face.setColor(glass.dark ? 0xfa262626 : 0xfaf9f9f9);
-        face.setCornerRadius(glass.dp(19));
-        face.setStroke(glass.dp(1), glass.dark ? 0xff515151 : 0xffd4d4d4);
-        popup.setBackgroundDrawable(face);
+        popup.setBackgroundDrawable(glass.popupFace());
         popup.setElevation(glass.dp(10));
         popup.setAnimationStyle(ValueAnimator.areAnimatorsEnabled() ? R.style.GlassPopupAnimation : 0);
         popup.setInputMethodMode(PopupWindow.INPUT_METHOD_NOT_NEEDED);

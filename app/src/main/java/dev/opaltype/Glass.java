@@ -94,6 +94,14 @@ final class Glass {
         return 0xff000000 | level*0x010101;
     }
 
+    GradientDrawable popupFace() {
+        var face = new GradientDrawable();
+        face.setColor(dark ? 0xfa262626 : 0xfaf9f9f9);
+        face.setCornerRadius(dp(19));
+        face.setStroke(dp(1), dark ? 0xff515151 : 0xffd4d4d4);
+        return face;
+    }
+
     void settingsControl(View view, boolean filled) {
         var face = new GradientDrawable();
         face.setCornerRadius(dp(12));

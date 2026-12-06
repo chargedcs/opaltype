@@ -28,7 +28,7 @@
 ## Features
 
 - **Appearance.** Follow the system or pick Light or Dark. The setup screen refracts its own backdrop around the cards.
-- **Typing.** Tap or glide, use long-press accents and symbols, and move the cursor by sliding across the spacebar. Includes optional haptics, clicks, autocorrection, local shortcuts, one-handed positioning, and light/dark themes.
+- **Typing.** Tap or glide. Hold a key and slide to an accent or symbol, or lift and tap your choice. Slide across the spacebar to move the cursor. Includes optional haptics, clicks, autocorrection, local shortcuts, one-handed positioning, and light/dark themes.
 - **Canadian English and French.** Local suggestions use Canadian English spellings and French vocabulary with a Canadian overlay. Hold the spacebar to switch between languages.
 - **Phonetic Bangla.** Type `porikkha` to compose `পরীক্ষা`, or glide in Bangla mode. Tap an alternative spelling or press space to accept the first candidate.
 - **Dictionary.** Look up a word in English or French and tap a translation to insert it. FreeDict data ships with the app for offline use.

@@ -11,7 +11,7 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.PopupMenu;
+import android.widget.PopupWindow;
 import android.widget.TextView;
 
 import java.util.ArrayList;
@@ -25,6 +25,10 @@ final class KeyGrid extends LinearLayout {
     private final Glass glass;
     private final ArrayList<TextView> letters = new ArrayList<>();
     private final Rect bounds = new Rect();
+    private final int[] optionOrigin = new int[2];
+    private PopupWindow alternatePopup;
+    private View alternateAnchor;
+    private boolean movedFromAnchor;
     private final Path trail = new Path();
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final StringBuilder trace = new StringBuilder();
@@ -55,6 +59,7 @@ final class KeyGrid extends LinearLayout {
     }
 
     void layoutKeys(int symbols, int kind, int side, boolean search) {
+        dismissAlternates();
         letters.clear();
         removeAllViews();
         candidateSearch = search;
@@ -175,21 +180,103 @@ final class KeyGrid extends LinearLayout {
         key.setTag(token);
         glass.styleKey(key, false, false);
         if (letter) letters.add(key);
-        if (ACCENTS.containsKey(token)) {
-            key.setOnLongClickListener(view -> {
-                var menu = new PopupMenu(getContext(), view);
-                for (var alternate : ACCENTS.get(token).split(" ")) {
-                    String label = ime.uppercase() ? alternate.toUpperCase(Locale.ROOT) : alternate;
-                    menu.getMenu().add(label).setOnMenuItemClickListener(item -> {
-                        ime.character(label);
-                        return true;
-                    });
-                }
-                menu.show();
-                return true;
-            });
+        String alternates = ACCENTS.get(token);
+        if (alternates != null) {
+            key.setOnLongClickListener(anchor -> showAlternates(anchor, alternates));
+            key.setOnTouchListener(this::slideAlternate);
         }
         glass.rowItem(row, key, height, weight, rowMargin);
+    }
+
+    private boolean showAlternates(View anchor, String alternates) {
+        dismissAlternates();
+        var options = new LinearLayout(getContext());
+        options.setAccessibilityPaneTitle("Key alternatives");
+        int padding = glass.dp(4);
+        options.setPadding(padding, padding, padding, padding);
+        var values = alternates.split(" ");
+        anchor.getWindowVisibleDisplayFrame(bounds);
+        int width = Math.min(glass.dp(46) * values.length + 2 * padding, bounds.width() - 2 * padding);
+        if (width <= 0) return false;
+        int height = glass.dp(42) + 4 * padding;
+        var popup = new PopupWindow(options, width, height, !anchor.isPressed());
+        popup.setBackgroundDrawable(glass.popupFace());
+        popup.setElevation(glass.dp(8));
+        popup.setOutsideTouchable(true);
+        popup.setInputMethodMode(PopupWindow.INPUT_METHOD_NOT_NEEDED);
+        popup.setOnDismissListener(() -> {
+            if (alternatePopup != popup) return;
+            alternatePopup = null;
+            alternateAnchor = null;
+        });
+        for (var value : values) {
+            String label = ime.uppercase() ? value.toUpperCase(Locale.ROOT) : value;
+            var option = glass.action(label, null, () -> {
+                popup.dismiss();
+                ime.character(label);
+            });
+            int size = label.length() > 1 ? 15 : 20;
+            option.setTextSize(size);
+            glass.font(option, 500, size);
+            glass.rowItem(options, option, 42, 1, 4);
+        }
+        alternatePopup = popup;
+        alternateAnchor = anchor.isPressed() ? anchor : null;
+        movedFromAnchor = false;
+        anchor.getLocationOnScreen(optionOrigin);
+        int left = optionOrigin[0] + (anchor.getWidth() - width) / 2;
+        left = Math.max(bounds.left + padding, Math.min(left, bounds.right - padding - width));
+        popup.showAsDropDown(anchor, left - optionOrigin[0], -anchor.getHeight() - height - padding);
+        return true;
+    }
+
+    private boolean slideAlternate(View anchor, MotionEvent event) {
+        if (anchor != alternateAnchor || alternatePopup == null) return false;
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_MOVE -> {
+                movedFromAnchor |= event.getX() < 0 || event.getX() >= anchor.getWidth()
+                        || event.getY() < 0 || event.getY() >= anchor.getHeight();
+                highlightAlternate(event);
+            }
+            case MotionEvent.ACTION_UP -> {
+                var selected = highlightAlternate(event);
+                if (selected != null) selected.performClick();
+                else if (movedFromAnchor) dismissAlternates();
+                else {
+                    alternateAnchor = null;
+                    alternatePopup.setFocusable(true);
+                    alternatePopup.update();
+                }
+            }
+            case MotionEvent.ACTION_CANCEL -> dismissAlternates();
+            default -> { }
+        }
+        return false;
+    }
+
+    private View highlightAlternate(MotionEvent event) {
+        var options = (LinearLayout) alternatePopup.getContentView();
+        options.getLocationOnScreen(optionOrigin);
+        float x = event.getRawX() - optionOrigin[0];
+        float y = event.getRawY() - optionOrigin[1];
+        View selected = null;
+        for (int i = 0; i < options.getChildCount(); i++) {
+            var option = options.getChildAt(i);
+            boolean inside = x >= option.getLeft() && x < option.getRight()
+                    && y >= option.getTop() && y < option.getBottom();
+            option.setPressed(inside);
+            if (inside) selected = option;
+        }
+        return selected;
+    }
+
+    void dismissAlternates() {
+        if (alternatePopup != null) alternatePopup.dismiss();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        dismissAlternates();
+        super.onDetachedFromWindow();
     }
 
     private void styleLegend(TextView key, boolean lowercase) {
@@ -337,7 +424,7 @@ final class KeyGrid extends LinearLayout {
     }
 
     @Override public boolean onInterceptTouchEvent(MotionEvent event) {
-        if (candidateSearch || letters.isEmpty() || !ime.glideEnabled()) return false;
+        if (alternateAnchor != null || candidateSearch || letters.isEmpty() || !ime.glideEnabled()) return false;
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN -> {
                 downX = event.getX();
