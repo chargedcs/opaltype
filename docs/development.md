@@ -27,6 +27,8 @@ The English and French keyboard lists start with regional overrides. Common word
 
 ## Device checks
 
+Use Android gesture navigation (the bottom gesture bar) for all device and emulator checks and screenshots. Confirm it is enabled before testing, including after a fresh emulator boot.
+
 The Android smoke runner opens the packaged bilingual dictionary, Bangla lexicon and emoji data, imports a synthetic GIF and reads back its shared URI, and checks that a synthetic KLIPY favourite stores a reference.
 
 ```sh
