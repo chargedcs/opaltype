@@ -74,11 +74,15 @@ public final class SetupActivity extends Activity {
         var enable = glass.action("Enable", "Enable Opaltype in Android settings",
                 () -> startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)));
         enable.setBackground(null);
-        glass.rowItem(activate, enable, 43, 1);
+        glass.rowItem(activate, enable, 48, 1);
         var choose = glass.action("Choose keyboard", null,
                 () -> getSystemService(InputMethodManager.class).showInputMethodPicker());
         glass.floatingControl(choose);
-        glass.rowItem(activate, choose, 43, 1.5f);
+        choose.setPaddingRelative(glass.dp(12), 0, glass.dp(12), 0);
+        choose.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.setup_chevron, 0);
+        choose.setCompoundDrawableTintList(ColorStateList.valueOf(glass.dim));
+        choose.setCompoundDrawablePadding(glass.dp(4));
+        glass.rowItem(activate, choose, 48, 1.5f);
         int sampleType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
                 | InputType.TYPE_TEXT_FLAG_MULTI_LINE;
         var sample = field(setup, "Try typing here", sampleType);

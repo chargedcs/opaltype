@@ -81,8 +81,10 @@ final class KeyGrid extends LinearLayout {
             var second = row(side, 11);
             "asdfghjkl".chars().forEach(cp -> ordinary(second, Character.toString(cp), height, 1));
             var third = row(side, 0);
-            var shift = utility(third, "⇧", "Shift", height, 1.3f, ime::shift);
+            var shift = glass.action("", "Shift", ime::shift);
             shift.setTag("shift");
+            glass.styleKey(shift, false, false);
+            glass.rowItem(third, shift, height, 1.3f, rowMargin);
             "zxcvbnm".chars().forEach(cp -> ordinary(third, Character.toString(cp), height, 1));
             utility(third, "⌫", "Delete", height, 1.3f, ime::delete);
         } else {
