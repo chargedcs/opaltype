@@ -163,7 +163,7 @@ final class Glass {
         rowItem(row, item, height, weight, 3);
     }
 
-    void rowItem(LinearLayout row, View item, int height, float weight, int verticalMargin) {
+    void rowItem(LinearLayout row, View item, int height, float weight, float verticalMargin) {
         var params = new LinearLayout.LayoutParams(0, dp(height), weight);
         params.setMargins(dp(2), dp(verticalMargin), dp(2), dp(verticalMargin));
         row.addView(item, params);

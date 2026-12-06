@@ -31,6 +31,7 @@ final class KeyGrid extends LinearLayout {
     private float downX, downY;
     private boolean beganOnLetter, gliding, candidateSearch;
     private boolean landscape;
+    private float rowMargin;
     private final int slop;
     private static final Map<String, String> ACCENTS = Map.ofEntries(
             Map.entry("a","à â ä æ á ã å"), Map.entry("c","ç ć č"), Map.entry("e","é è ê ë ē"),
@@ -57,9 +58,13 @@ final class KeyGrid extends LinearLayout {
         letters.clear();
         removeAllViews();
         candidateSearch = search;
-        landscape = getResources().getConfiguration().orientation ==
-                android.content.res.Configuration.ORIENTATION_LANDSCAPE;
-        int height = landscape ? 33 : 44;
+        var configuration = getResources().getConfiguration();
+        landscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        int portraitHeight = Math.max(36, Math.min(47, Math.round(configuration.screenWidthDp * .107f)));
+        int height = landscape ? 33 : portraitHeight;
+        rowMargin = landscape ? 4 : portraitHeight / 8f;
+        int sidePadding = landscape ? glass.dp(4) : 0;
+        setPadding(sidePadding, 0, sidePadding, glass.dp(3));
         if (kind != android.text.InputType.TYPE_CLASS_TEXT && kind != 0 && !search) {
             String extra = switch (kind) {
                 case android.text.InputType.TYPE_CLASS_PHONE -> "*0#+";
@@ -77,15 +82,18 @@ final class KeyGrid extends LinearLayout {
         if (symbols == 0) {
             var first = row(side, 0);
             "qwertyuiop".chars().forEach(cp -> ordinary(first, Character.toString(cp), height, 1));
-            var second = row(side, 11);
+            var second = row(side, landscape ? 11 : 20);
             "asdfghjkl".chars().forEach(cp -> ordinary(second, Character.toString(cp), height, 1));
             var third = row(side, 0);
             var shift = glass.action("", "Shift", ime::shift);
             shift.setTag("shift");
             glass.styleKey(shift, false, false);
-            glass.rowItem(third, shift, height, 1.3f, 4);
+            float modifier = landscape ? 1.3f : 1.36f;
+            glass.rowItem(third, shift, height, modifier, rowMargin);
+            if (!landscape) third.addView(new View(getContext()), glass.dp(7), 1);
             "zxcvbnm".chars().forEach(cp -> ordinary(third, Character.toString(cp), height, 1));
-            utility(third, "⌫", "Delete", height, 1.3f, ime::delete);
+            if (!landscape) third.addView(new View(getContext()), glass.dp(7), 1);
+            utility(third, "⌫", "Delete", height, modifier, ime::delete);
         } else {
             var first = row(side, 0);
             (symbols == 1 ? "1234567890" : "[]{}#%^*+=").chars()
@@ -99,8 +107,9 @@ final class KeyGrid extends LinearLayout {
             utility(third, "⌫", "Delete", height, 1.7f, ime::delete);
         }
         var bottom = row(side, 0);
-        utility(bottom, symbols == 0 ? "123" : "ABC", "Letters and symbols", height, 1.8f, ime::numbers);
-        var space = utility(bottom, search ? "space" : "", "Space", height, 4.75f, ime::space);
+        float flank = landscape ? 1.8f : 2.1f;
+        utility(bottom, symbols == 0 ? "123" : "ABC", "Letters and symbols", height, flank, ime::numbers);
+        var space = utility(bottom, search ? "space" : "", "Space", height, landscape ? 4.75f : 4.35f, ime::space);
         if (!search) {
             space.setTag("spacebar");
             space.setGravity(Gravity.END | Gravity.BOTTOM);
@@ -112,12 +121,14 @@ final class KeyGrid extends LinearLayout {
             updateLanguage();
             setupSpacebar(space);
         }
-        utility(bottom, search ? "Search" : ime.enterLabel(), "Enter", height, 1.8f, ime::enter);
+        utility(bottom, search ? "Search" : ime.enterLabel(), "Enter", height, flank, ime::enter);
         if (landscape) {
             if (!search && !ime.privateInput()) landscapeControls(bottom);
         } else {
             var controls = row(side, 5);
-            controls.setMinimumHeight(glass.dp(33) + 2 * glass.dp(3));
+            int top = glass.dp(4);
+            controls.setPadding(controls.getPaddingLeft(), top, controls.getPaddingRight(), 0);
+            controls.setMinimumHeight(glass.dp(33) + 2 * glass.dp(3) + top);
             if (!search && !ime.privateInput()) {
                 glass.rowItem(controls, glass.icon(R.drawable.keyboard_emoji, "Emoji", ime::openEmoji), 33, 1);
                 glass.rowItem(controls, new View(getContext()), 33, 4.2f);
@@ -181,7 +192,7 @@ final class KeyGrid extends LinearLayout {
                 return true;
             });
         }
-        glass.rowItem(row, key, height, weight, 4);
+        glass.rowItem(row, key, height, weight, rowMargin);
     }
 
     private KeyButton utility(LinearLayout row, String label, String description,
@@ -219,7 +230,7 @@ final class KeyGrid extends LinearLayout {
                 }
             });
         }
-        glass.rowItem(row, key, height, weight, 4);
+        glass.rowItem(row, key, height, weight, rowMargin);
         return key;
     }
 

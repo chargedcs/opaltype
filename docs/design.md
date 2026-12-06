@@ -9,7 +9,17 @@ Opaltype uses original interface code and Inter Variable. The screenshot referen
 
 ## Keyboard proportions
 
-Width-normalized measurements keep the comparison independent of screenshots' pixel densities. The Apple light capture's panel occupies about 85% of the visible display width in height. The iOS 27 dark capture is about 81%. Both have letter keys around 11% of the display width in height. In the 720 px-wide Android capture with gesture navigation, Opaltype's typing panel measures 596 px from rim to screen bottom (83%), and the letter faces measure about 76 px (11%). The panel carries that height across the three-button and gesture-navigation modes on the test device. Search extends the panel upward while keeping the four rows of keys at their typing size. The measurement includes the system navigation area.
+These portrait measurements use the visible display width to compare captures across devices. Panel height and the bottom-row gap are measured to the bottom of the visible screen. The gap includes the emoji and dictation row and the system navigation region.
+
+| Measurement | Apple light | iOS 27 dark | Opaltype with gesture navigation |
+| --- | ---: | ---: | ---: |
+| Panel height | 85% | 82% | 83% |
+| Typical letter key width × height | 8.1% × 10.8% | 8.2% × 10.5% | 8.3% × 10.4% |
+| Pitch between key rows | 13.7% | 13.4% | 13.5% |
+| Spacebar width | 47% | 47% | 47% |
+| Bottom of key row to screen edge | 20.0% | 17.7% | 19.6% |
+
+On the 720 px-wide Android emulator, the last key face ends 117 px above the gesture bar, down from 145 px in 0.1.4. Three-button navigation reserves its larger Android inset. Search reveals the same key grid beneath a panel sized to its content.
 
 ## Landscape keyboard
 

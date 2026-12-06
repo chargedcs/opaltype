@@ -168,8 +168,8 @@ public final class OpalIme extends InputMethodService {
         var nav = insets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars());
         boolean landscape = getResources().getConfiguration().orientation ==
                 android.content.res.Configuration.ORIENTATION_LANDSCAPE;
-        int footer = landscape ? nav.bottom : Math.max(nav.bottom, glass.dp(48));
-        root.setPadding(glass.dp(6) + nav.left, glass.dp(4),
+        int footer = landscape ? nav.bottom : Math.max(nav.bottom, glass.dp(26));
+        root.setPadding(glass.dp(6) + nav.left, glass.dp(landscape ? 4 : 10),
                 glass.dp(6) + nav.right, glass.dp(2) + footer);
     }
 
