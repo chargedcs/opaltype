@@ -1,0 +1,326 @@
+// SPDX-License-Identifier: Unlicense
+package dev.opaltype;
+
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Rect;
+import android.os.SystemClock;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.widget.LinearLayout;
+import android.widget.PopupMenu;
+import android.widget.TextView;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+@android.annotation.SuppressLint({"ViewConstructor","ClickableViewAccessibility"})
+final class KeyGrid extends LinearLayout {
+    private final OpalIme ime;
+    private final Glass glass;
+    private final ArrayList<TextView> letters = new ArrayList<>();
+    private final Rect bounds = new Rect();
+    private final Path trail = new Path();
+    private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final StringBuilder trace = new StringBuilder();
+    private float downX, downY;
+    private boolean beganOnLetter, gliding, candidateSearch;
+    private int rowMargin = 3;
+    private final int slop;
+    private static final Map<String, String> ACCENTS = Map.ofEntries(
+            Map.entry("a","à â ä æ á ã å"), Map.entry("c","ç ć č"), Map.entry("e","é è ê ë ē"),
+            Map.entry("i","î ï í ì ī"), Map.entry("o","ô œ ö ó ò õ"), Map.entry("u","ù û ü ú ū"),
+            Map.entry("y","ÿ ý"), Map.entry("n","ñ ń"), Map.entry("$","¢ € £ ¥"),
+            Map.entry("-","– — •"), Map.entry("'","’ ‘ « »"), Map.entry(".","… .com .ca"),
+            Map.entry("!","¡"), Map.entry("?","¿"));
+
+    KeyGrid(OpalIme ime, Glass glass) {
+        super(ime);
+        this.ime = ime;
+        this.glass = glass;
+        slop = ViewConfiguration.get(ime).getScaledTouchSlop();
+        setOrientation(VERTICAL);
+        setPadding(glass.dp(4), 0, glass.dp(4), glass.dp(3));
+        stroke.setColor(glass.dark ? 0xccdadada : 0xcc494949);
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeWidth(glass.dp(4));
+        stroke.setStrokeCap(Paint.Cap.ROUND);
+        stroke.setStrokeJoin(Paint.Join.ROUND);
+    }
+
+    void layoutKeys(int symbols, int kind, int side, boolean search) {
+        letters.clear();
+        removeAllViews();
+        candidateSearch = search;
+        boolean shortHeight = getResources().getConfiguration().orientation ==
+                android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        int height = shortHeight ? 31 : search ? 36 : 44;
+        rowMargin = shortHeight || search ? 3 : 4;
+        if (kind != android.text.InputType.TYPE_CLASS_TEXT && kind != 0 && !search) {
+            String extra = switch (kind) {
+                case android.text.InputType.TYPE_CLASS_PHONE -> "*0#+";
+                case android.text.InputType.TYPE_CLASS_DATETIME -> "/0:-";
+                default -> "-0.";
+            };
+            for (String digits : List.of("123", "456", "789", extra)) {
+                var row = row(side, 0);
+                digits.codePoints().forEach(cp -> ordinary(row, Character.toString(cp), height, 1));
+                if (digits.equals("789")) utility(row, "⌫", "Delete", height, 1, ime::delete);
+                if (digits.equals(extra)) utility(row, ime.enterLabel(), "Enter", height, 1, ime::enter);
+            }
+            return;
+        }
+        if (symbols == 0) {
+            var first = row(side, 0);
+            "qwertyuiop".chars().forEach(cp -> ordinary(first, Character.toString(cp), height, 1));
+            var second = row(side, 11);
+            "asdfghjkl".chars().forEach(cp -> ordinary(second, Character.toString(cp), height, 1));
+            var third = row(side, 0);
+            var shift = utility(third, "⇧", "Shift", height, 1.3f, ime::shift);
+            shift.setTag("shift");
+            "zxcvbnm".chars().forEach(cp -> ordinary(third, Character.toString(cp), height, 1));
+            utility(third, "⌫", "Delete", height, 1.3f, ime::delete);
+        } else {
+            var first = row(side, 0);
+            (symbols == 1 ? "1234567890" : "[]{}#%^*+=").chars()
+                    .forEach(cp -> ordinary(first, Character.toString(cp), height, 1));
+            var second = row(side, 0);
+            (symbols == 1 ? "@#$/&-+()\"" : "_\\|~<>€£¥•").chars()
+                    .forEach(cp -> ordinary(second, Character.toString(cp), height, 1));
+            var third = row(side, 0);
+            utility(third, symbols == 1 ? "#+=" : "123", "More symbols", height, 1.7f, ime::otherSymbols);
+            for (var symbol : List.of(",", ".", "?", "!", "'", ":")) ordinary(third, symbol, height, 1);
+            utility(third, "⌫", "Delete", height, 1.7f, ime::delete);
+        }
+        var bottom = row(side, 0);
+        utility(bottom, symbols == 0 ? "123" : "ABC", "Letters and symbols", height, 1.8f, ime::numbers);
+        var space = utility(bottom, search ? "space" : "", "Space", height, 4.75f, ime::space);
+        if (!search) setupTrackpad(space);
+        utility(bottom, search ? "Search" : ime.enterLabel(), "Enter", height, 1.8f, ime::enter);
+        if (!search) {
+            var controls = row(side,5);
+            if (!ime.privateInput()) {
+                glass.rowItem(controls, glass.icon(R.drawable.keyboard_emoji, "Emoji", ime::openEmoji), 33, 1);
+            }
+            var globe = glass.action(ime.spaceLabel(), "Keyboard language", ime::cycleLanguage);
+            globe.setTag("language");
+            globe.setBackground(null);
+            globe.setOnLongClickListener(view -> { ime.languageMenu(view); return true; });
+            glass.rowItem(controls, globe, 33, 4.2f);
+            if (!ime.privateInput()) {
+                boolean listening = ime.isDictating();
+                glass.rowItem(controls, glass.icon(listening ? R.drawable.keyboard_stop : R.drawable.keyboard_mic,
+                        listening ? "Stop dictation" : "Dictation", ime::toggleSpeech), 33, 1);
+            }
+        }
+        updateShift();
+    }
+
+    private LinearLayout row(int side, int padding) {
+        var row = new LinearLayout(getContext());
+        row.setGravity(Gravity.CENTER);
+        int outer = side == 0 ? 0 : glass.dp(51);
+        row.setPadding(glass.dp(padding) + (side > 0 ? outer : 0), 0,
+                glass.dp(padding) + (side < 0 ? outer : 0), 0);
+        addView(row, new LayoutParams(-1, -2));
+        return row;
+    }
+
+    private void ordinary(LinearLayout row, String token, int height, float weight) {
+        var key = glass.action(token, null, () -> ime.character(token));
+        key.setTextSize(23);
+        glass.font(key, 465, 23);
+        key.setLetterSpacing(-0.025f);
+        key.setTag(token);
+        glass.styleKey(key, false, false);
+        if (token.length() == 1 && token.charAt(0) >= 'a' && token.charAt(0) <= 'z') letters.add(key);
+        if (ACCENTS.containsKey(token)) {
+            key.setOnLongClickListener(view -> {
+                var menu = new PopupMenu(getContext(), view);
+                for (var alternate : ACCENTS.get(token).split(" ")) {
+                    String label = ime.uppercase() ? alternate.toUpperCase(Locale.ROOT) : alternate;
+                    menu.getMenu().add(label).setOnMenuItemClickListener(item -> {
+                        ime.character(label);
+                        return true;
+                    });
+                }
+                menu.show();
+                return true;
+            });
+        }
+        glass.rowItem(row, key, height, weight, rowMargin);
+    }
+
+    private KeyButton utility(LinearLayout row, String label, String description,
+                             int height, float weight, Runnable action) {
+        var key = glass.action(label, description, action);
+        if (label.equals("↵")) key.showGlyph(R.drawable.keyboard_return, glass.ink);
+        if (label.equals("⌫")) {
+            key.showGlyph(R.drawable.keyboard_delete, glass.ink);
+            key.setOnTouchListener(new OnTouchListener() {
+                boolean repeated;
+                final Runnable repeat = new Runnable() {
+                    @Override public void run() {
+                        if (!key.isAttachedToWindow() || !key.isPressed()) return;
+                        repeated = true;
+                        action.run();
+                        key.postDelayed(this, 55);
+                    }
+                };
+                @Override public boolean onTouch(View view, MotionEvent event) {
+                    switch (event.getActionMasked()) {
+                        case MotionEvent.ACTION_DOWN -> {
+                            repeated = false;
+                            view.setPressed(true);
+                            key.postDelayed(repeat, 350);
+                            return true;
+                        }
+                        case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                            view.setPressed(false);
+                            key.removeCallbacks(repeat);
+                            if (!repeated && event.getActionMasked() == MotionEvent.ACTION_UP) view.performClick();
+                            return true;
+                        }
+                        default -> { return true; }
+                    }
+                }
+            });
+        }
+        glass.rowItem(row, key, height, weight, rowMargin);
+        return key;
+    }
+
+    void updateLanguage() {
+        var language = findViewWithTag("language");
+        if (language instanceof TextView label) label.setText(ime.spaceLabel());
+    }
+
+    void updateShift() {
+        for (var letter : letters) {
+            String value = (String) letter.getTag();
+            String label = ime.uppercase() ? value.toUpperCase(Locale.ROOT) : value;
+            if (!label.contentEquals(letter.getText())) letter.setText(label);
+        }
+        var shift = findViewWithTag("shift");
+        if (shift instanceof KeyButton key) {
+            int icon = ime.capsLocked() ? R.drawable.keyboard_caps
+                    : ime.uppercase() ? R.drawable.keyboard_shift_on : R.drawable.keyboard_shift;
+            key.showGlyph(icon, glass.ink);
+            key.setContentDescription(ime.capsLocked() ? "Caps Lock is on" : "Shift");
+            key.setSelected(ime.uppercase());
+        }
+    }
+
+    private void setupTrackpad(KeyButton space) {
+        space.setOnTouchListener(new OnTouchListener() {
+            float x, y;
+            long started;
+            boolean tracking, selecting;
+            @Override public boolean onTouch(View view, MotionEvent event) {
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN -> {
+                        x = event.getX();
+                        y = event.getY();
+                        tracking = false;
+                        selecting = false;
+                        started = SystemClock.uptimeMillis();
+                        view.setPressed(true);
+                    }
+                    case MotionEvent.ACTION_POINTER_DOWN -> selecting = true;
+                    case MotionEvent.ACTION_MOVE -> {
+                        float dx = event.getX() - x, dy = event.getY() - y;
+                        if (!tracking && (Math.abs(dx) >= glass.dp(10) ||
+                                SystemClock.uptimeMillis() - started >= 320)) tracking = true;
+                        int step = (int) (dx / glass.dp(9));
+                        if (tracking && step != 0) {
+                            ime.moveCursor(step, selecting);
+                            x = event.getX();
+                        }
+                        if (tracking && Math.abs(dy) >= glass.dp(23)) {
+                            ime.moveCursorLine(dy > 0, selecting);
+                            y = event.getY();
+                        }
+                    }
+                    case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        view.setPressed(false);
+                        if (!tracking && event.getActionMasked() == MotionEvent.ACTION_UP) view.performClick();
+                    }
+                    default -> { }
+                }
+                return true;
+            }
+        });
+    }
+
+    @Override public boolean onInterceptTouchEvent(MotionEvent event) {
+        if (candidateSearch || letters.isEmpty() || !ime.glideEnabled()) return false;
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN -> {
+                downX = event.getX();
+                downY = event.getY();
+                trace.setLength(0);
+                beganOnLetter = record(downX, downY);
+                gliding = false;
+            }
+            case MotionEvent.ACTION_MOVE -> {
+                if (beganOnLetter && Math.hypot(event.getX()-downX,event.getY()-downY) > slop*2.1 &&
+                        event.getEventTime() - event.getDownTime() < 370 &&
+                        record(event.getX(), event.getY()) && trace.length() > 1) {
+                    gliding = true;
+                    trail.reset();
+                    trail.moveTo(downX, downY);
+                    trail.lineTo(event.getX(), event.getY());
+                    invalidate();
+                    return true;
+                }
+            }
+            default -> { }
+        }
+        return false;
+    }
+
+    @Override public boolean onTouchEvent(MotionEvent event) {
+        if (!gliding) return super.onTouchEvent(event);
+        if (event.getActionMasked() == MotionEvent.ACTION_MOVE) {
+            for (int i=0; i<event.getHistorySize(); i++) {
+                record(event.getHistoricalX(i), event.getHistoricalY(i));
+            }
+            record(event.getX(), event.getY());
+            trail.lineTo(event.getX(), event.getY());
+        } else if (event.getActionMasked() == MotionEvent.ACTION_UP ||
+                event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+            if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+                record(event.getX(), event.getY());
+                ime.glide(trace.toString());
+            }
+            gliding = false;
+            trail.reset();
+        }
+        invalidate();
+        return true;
+    }
+
+    private boolean record(float x, float y) {
+        for (var key : letters) {
+            key.getDrawingRect(bounds);
+            offsetDescendantRectToMyCoords(key, bounds);
+            if (!bounds.contains((int)x, (int)y)) continue;
+            char token = ((String) key.getTag()).charAt(0);
+            if (trace.length() < 32 && (trace.length() == 0 || trace.charAt(trace.length()-1) != token)) {
+                trace.append(token);
+            }
+            return true;
+        }
+        return false;
+    }
+
+    @Override protected void dispatchDraw(Canvas canvas) {
+        super.dispatchDraw(canvas);
+        if (gliding) canvas.drawPath(trail, stroke);
+    }
+}

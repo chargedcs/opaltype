@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Opaltype</string>
+    <string name="english">English (Canada)</string>
+    <string name="french">Français (Canada)</string>
+    <string name="bangla">বাংলা (Phonetic)</string>
+</resources>

@@ -1,0 +1,64 @@
+<p align="center">
+  <img src="docs/media/opaltype.svg" width="96" height="96" alt="Opaltype opalescent key icon">
+</p>
+
+<h1 align="center">Opaltype</h1>
+
+<p align="center">
+  <strong>A glass keyboard for Android.</strong><br>
+  Type in Canadian English, Canadian French, or phonetic Bangla, then reach emoji, translations, and favourite media without leaving the conversation.
+</p>
+
+<p align="center">
+  <a href="#features">Features</a> ·
+  <a href="#use-the-keyboard">Use the keyboard</a> ·
+  <a href="#performance">Performance</a> ·
+  <a href="#build">Build</a> ·
+  <a href="docs/development.md">Development</a> ·
+  <a href="#license">License</a>
+</p>
+
+<p align="center">
+  <img src="docs/media/keyboard-light.png" width="43%" alt="Opaltype in Light with the keyboard open and Shift active">
+  <img src="docs/media/keyboard-dark.png" width="43%" alt="Opaltype in Dark after typing Canadian English, French and Bangla in the practice field">
+</p>
+
+<p align="center"><sub>Captured on an Android 37 emulator with fictional input.</sub></p>
+
+## Features
+
+- **Appearance.** Follow the system or pick Light or Dark. The setup screen refracts its own backdrop around the cards.
+- **Typing.** Tap or glide, use long-press accents and symbols, and move the cursor by sliding across the spacebar. Includes optional haptics, clicks, autocorrection, local shortcuts, one-handed positioning, and light/dark themes.
+- **Canadian English and French.** Local suggestions use Canadian English spellings and French vocabulary with a Canadian overlay. Use the language key for explicit switching.
+- **Phonetic Bangla.** Type `ami` to compose `আমি`. Tap an alternative spelling or press space to accept the first candidate.
+- **Dictionary.** Look up a word in English or French and tap a translation to insert it. FreeDict data ships with the app for offline use.
+- **Emoji and clipboard.** Search Unicode emoji or browse categories and recent picks. Optional clipboard history keeps up to 20 snippets in memory and skips clips marked sensitive.
+- **GIFs and stickers.** Imports appear immediately in Favourites and work offline. Search KLIPY with your own API key. The star adds online results to the same Favourites menu and reloads them by ID when you're connected.
+- **Dictation.** Tap the mic to start on-device speech recognition. Availability and languages depend on your Android speech service and installed models.
+
+## Use the keyboard
+
+1. Install the app on Android 13 or later. Open Opaltype and tap **Enable in Android settings**, then **Choose Opaltype**.
+2. Tap the language name below the spacebar to switch languages. Hold the language key for the language menu, one-handed layouts, and settings.
+3. Tap **◇** above the keys for Emoji, GIF, Clipboard, or Dictionary. In Dictionary, choose the direction, type a single word, and tap its translation.
+4. For online media, save a KLIPY API key in the setup app. Open **◇ → GIF → GIFs** or **Stickers**, type a search, and tap **Search** on the keyboard. A messaging app must advertise compatible rich-content MIME types to receive an image directly.
+
+## Performance
+
+The typing engine uses local, indexed word lists. Media search and dictionary loading happen off the UI thread. A warmed 80-tap run in an external editor took **15 ms median** and **29 ms p95** per rendered frame on an Android 37 Cuttlefish emulator with guest software rendering. These figures describe the emulator. [Measurements and verification](docs/development.md#performance-and-verification)
+
+## Build
+
+Use JDK 17 or later and Android SDK 36 with Build Tools 36.0.0.
+
+```sh
+./gradlew :app:assembleDebug :app:lintDebug
+scripts/test-engine.sh
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+See the [development guide](docs/development.md) for upstream data, runtime privacy, device checks, and signing.
+
+## License
+
+Opaltype's original work uses the [Unlicense](UNLICENSE). The bundled datasets and Gradle wrapper keep their own licenses. [Third-party notices](app/src/main/assets/licenses/NOTICE.md)

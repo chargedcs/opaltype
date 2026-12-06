@@ -1,0 +1,892 @@
+// SPDX-License-Identifier: Unlicense
+package dev.opaltype;
+
+import android.Manifest;
+import android.content.ClipDescription;
+import android.content.ClipboardManager;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.icu.text.BreakIterator;
+import android.inputmethodservice.InputMethodService;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.text.InputType;
+import android.text.TextUtils;
+import android.view.HapticFeedbackConstants;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.WindowManager;
+import android.view.WindowInsets;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
+import android.view.inputmethod.InputContentInfo;
+import android.view.inputmethod.InputMethodSubtype;
+import android.widget.LinearLayout;
+import android.widget.PopupMenu;
+import android.widget.TextView;
+
+import dev.opaltype.engine.Bangla;
+import dev.opaltype.engine.Lexicon;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public final class OpalIme extends InputMethodService {
+    enum Language {
+        EN("en-CA", "EN", "English"), FR("fr-CA", "FR", "Français"), BN("bn-BD", "বাং", "বাংলা");
+        final String tag, label, title;
+        Language(String tag, String label, String title) { this.tag=tag; this.label=label; this.title=title; }
+    }
+
+    private static final List<String> EN_START = List.of("I", "The", "Thanks");
+    private static final List<String> FR_START = List.of("Je", "Le", "Merci");
+    private static final java.util.Map<String, List<String>> EN_NEXT = java.util.Map.ofEntries(
+            java.util.Map.entry("i",List.of("am","have","think")), java.util.Map.entry("you",List.of("can","are","have")),
+            java.util.Map.entry("thank",List.of("you")), java.util.Map.entry("good",List.of("morning","night","luck")),
+            java.util.Map.entry("how",List.of("are","do","much")), java.util.Map.entry("see",List.of("you","the","if")),
+            java.util.Map.entry("can",List.of("you","I","be")), java.util.Map.entry("let",List.of("me","us")),
+            java.util.Map.entry("did",List.of("you","not","we")), java.util.Map.entry("are",List.of("you","we","they")));
+    private static final java.util.Map<String, List<String>> FR_NEXT = java.util.Map.ofEntries(
+            java.util.Map.entry("je",List.of("suis","vais","pense")), java.util.Map.entry("tu",List.of("es","peux","vas")),
+            java.util.Map.entry("merci",List.of("beaucoup","pour")), java.util.Map.entry("bonne",List.of("journée","soirée","nuit")),
+            java.util.Map.entry("vous",List.of("avez","êtes","pouvez")), java.util.Map.entry("ça",List.of("va","fait")),
+            java.util.Map.entry("à",List.of("bientôt","demain","la")), java.util.Map.entry("comment",List.of("ça","vas-tu","allez-vous")),
+            java.util.Map.entry("on",List.of("va","peut","est")), java.util.Map.entry("est",List.of("un","une","ce")));
+    private String previousWord = "";
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService languageWorker = Executors.newSingleThreadExecutor();
+    final ExecutorService toolsWorker = Executors.newSingleThreadExecutor();
+    final ExecutorService mediaWorker = Executors.newFixedThreadPool(3);
+    private final ArrayDeque<String> recentClips = new ArrayDeque<>();
+    private final StringBuilder composing = new StringBuilder();
+    private final BreakIterator clusters = BreakIterator.getCharacterInstance(Locale.ROOT);
+    private final ClipboardManager.OnPrimaryClipChangedListener clipboardListener = this::readClipboard;
+    SharedPreferences prefs;
+    KeyboardData data;
+    MediaShelf media;
+    Glass glass;
+    private ClipboardManager clipboard;
+    private LinearLayout root, header;
+    private KeyGrid grid;
+    private ToolsPanel panel;
+    private Language language = Language.EN;
+    private Lexicon english, french;
+    private final Lexicon banglaGlide = new Lexicon(Bangla.latinWords());
+    private EditorInfo editor;
+    private SpeechRecognizer speech;
+    private List<String> candidates = List.of();
+    private boolean sensitive, privateEditor, simpleField, locked, shifted, rail, wasSpace;
+    private String glideWord = "";
+    private int symbols, side, selectionStart = -1, selectionEnd = -1;
+    private boolean compositionAcknowledged;
+    private int session, queryRevision;
+    private long shiftTime, spaceTime;
+    private String correctedFrom = "", correctedTo = "";
+    private TextView[] candidateViews;
+    private Runnable pendingSuggestions;
+    private WindowManager windowManager;
+    private final java.util.function.Consumer<Boolean> blurListener = this::applyGlass;
+
+    @Override public void onCreate() {
+        super.onCreate();
+        prefs = getSharedPreferences("opaltype", MODE_PRIVATE);
+        data = new KeyboardData(this);
+        media = new MediaShelf(this);
+        try { language = Language.valueOf(prefs.getString("language", "EN")); }
+        catch (IllegalArgumentException ignored) { language = Language.EN; }
+        clipboard = getSystemService(ClipboardManager.class);
+        clipboard.addPrimaryClipChangedListener(clipboardListener);
+        languageWorker.execute(() -> {
+            try {
+                Lexicon model = data.lexicon("en");
+                main.post(() -> { english = model; updateCandidates(); });
+            } catch (java.io.IOException exception) { android.util.Log.e("Opaltype", "English data unavailable", exception); }
+            try {
+                Lexicon model = data.lexicon("fr");
+                main.post(() -> { french = model; updateCandidates(); });
+            } catch (java.io.IOException exception) { android.util.Log.e("Opaltype", "French data unavailable", exception); }
+        });
+    }
+
+    @Override public View onCreateInputView() {
+        glass = new Glass(this);
+        root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(glass.dp(6), glass.dp(4), glass.dp(6), glass.dp(2));
+        header = new LinearLayout(this);
+        root.addView(header, -1, -2);
+        panel = new ToolsPanel(this);
+        root.addView(panel, -1, -2);
+        grid = new KeyGrid(this, glass);
+        root.addView(grid, -1, -2);
+        windowManager = getSystemService(WindowManager.class);
+        reserveNavigationBar(windowManager.getCurrentWindowMetrics().getWindowInsets());
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            reserveNavigationBar(insets);
+            return insets;
+        });
+        windowManager.removeCrossWindowBlurEnabledListener(blurListener);
+        windowManager.addCrossWindowBlurEnabledListener(getMainExecutor(), blurListener);
+        applyGlass(windowManager.isCrossWindowBlurEnabled());
+        drawHeader();
+        refreshGrid();
+        return root;
+    }
+
+    private void reserveNavigationBar(WindowInsets insets) {
+        var nav = insets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars());
+        root.setPadding(glass.dp(6) + nav.left, glass.dp(4),
+                glass.dp(6) + nav.right, glass.dp(2) + nav.bottom);
+    }
+
+    private void applyGlass(boolean enabled) {
+        if (root == null) return;
+        var dialog = getWindow();
+        if (dialog == null || dialog.getWindow() == null) return;
+        var window = dialog.getWindow();
+        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+        window.setBackgroundBlurRadius(enabled ? glass.dp(24) : 0);
+        window.setNavigationBarColor(glass.dark ? 0xff202020 : 0xffeaeaea);
+        var bars = window.getInsetsController();
+        int lightNav = android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        if (bars != null) bars.setSystemBarsAppearance(glass.dark ? 0 : lightNav, lightNav);
+        root.setBackground(glass.panel(enabled));
+    }
+
+    @Override public boolean onEvaluateFullscreenMode() { return false; }
+
+    @Override public void onStartInput(EditorInfo info, boolean restarting) {
+        super.onStartInput(info, restarting);
+        session++;
+        editor = info;
+        int variation = info.inputType & InputType.TYPE_MASK_VARIATION;
+        int type = info.inputType & InputType.TYPE_MASK_CLASS;
+        sensitive = (type == InputType.TYPE_CLASS_TEXT && (variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+                     variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+                     variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)) ||
+                (type == InputType.TYPE_CLASS_NUMBER && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        privateEditor = sensitive || (info.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0;
+        simpleField = info.inputType == InputType.TYPE_NULL || type != InputType.TYPE_CLASS_TEXT ||
+                (variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
+                 variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS ||
+                 variation == InputType.TYPE_TEXT_VARIATION_URI ||
+                 variation == InputType.TYPE_TEXT_VARIATION_FILTER) ||
+                (info.inputType & InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0;
+        selectionStart = info.initialSelStart;
+        selectionEnd = info.initialSelEnd;
+        clearComposition();
+        locked = false;
+        shifted = !simpleField && !sensitive && wantsCapitals();
+        wasSpace = false;
+        symbols = 0;
+        rail = false;
+        correctedFrom = correctedTo = "";
+        previousWord = "";
+        glideWord = "";
+        stopSpeech();
+        if (panel != null) panel.reset();
+        updateCandidates();
+        drawHeader();
+        refreshGrid();
+    }
+
+    @Override public void onStartInputView(EditorInfo info, boolean restarting) {
+        super.onStartInputView(info, restarting);
+        if (glass != null && glass.dark != Glass.dark(this)) setInputView(onCreateInputView());
+    }
+
+    @Override public void onWindowShown() {
+        super.onWindowShown();
+        readClipboard();
+    }
+
+    @Override public void onFinishInputView(boolean finishingInput) {
+        stopSpeech();
+        if (panel != null && panel.isOpen()) {
+            panel.reset();
+            drawHeader();
+            refreshGrid();
+        }
+        clearComposition();
+        super.onFinishInputView(finishingInput);
+    }
+
+    @Override public void onFinishInput() {
+        session++;
+        clearComposition();
+        stopSpeech();
+        editor = null;
+        super.onFinishInput();
+    }
+
+    @Override public void onDestroy() {
+        stopSpeech();
+        clipboard.removePrimaryClipChangedListener(clipboardListener);
+        if (windowManager != null) windowManager.removeCrossWindowBlurEnabledListener(blurListener);
+        main.removeCallbacksAndMessages(null);
+        languageWorker.shutdownNow();
+        toolsWorker.shutdownNow();
+        mediaWorker.shutdownNow();
+        super.onDestroy();
+    }
+
+    void drawHeader() {
+        if (header == null) return;
+        header.removeAllViews();
+        candidateViews = null;
+        if (panel.isOpen()) {
+            inlineAction("‹  Keys", "Return to typing", 1f, () -> panel.open(ToolsPanel.Mode.NONE));
+            var title = glass.text(panel.title(), 16);
+            glass.rowItem(header, title, 34, 2.3f);
+            if (panel.canSearch()) inlineAction(panel.searching() ? "Done" : "Search", "Toggle search",
+                    1f, panel::toggleSearch);
+            return;
+        }
+        if (privateEditor) {
+            glass.rowItem(header, glass.text("Private input", 13), 33, 1f);
+            return;
+        }
+        inlineAction(rail ? "‹" : "◇", rail ? "Close tools" : "Open tools", .52f, () -> {
+            rail = !rail;
+            drawHeader();
+        });
+        if (rail) {
+            inlineAction("Emoji", null, 1, () -> panel.open(ToolsPanel.Mode.EMOJI));
+            inlineAction("GIF", "GIFs and stickers", 1, () -> panel.open(ToolsPanel.Mode.MEDIA));
+            inlineAction("Paste", "Clipboard", 1, () -> panel.open(ToolsPanel.Mode.CLIPBOARD));
+            inlineAction("EN↔FR", "Bilingual dictionary", 1, () -> panel.open(ToolsPanel.Mode.DICTIONARY));
+        } else {
+            candidateViews = new TextView[3];
+            for (int i=0; i<3; i++) {
+                final int index = i;
+                candidateViews[i] = inlineAction("", null, 1, () -> {
+                    if (index == 0 && offerPaste()) {
+                        String value = clipboardOffer;
+                        clipboardOffer = null;
+                        commitDirect(value);
+                        renderCandidates();
+                    } else if (index < candidates.size()) {
+                        select(candidates.get(index));
+                    }
+                });
+                candidateViews[i].setBackground(null);
+                candidateViews[i].setSingleLine(true);
+                candidateViews[i].setEllipsize(TextUtils.TruncateAt.END);
+            }
+            renderCandidates();
+        }
+    }
+
+    private TextView inlineAction(String label, String description, float weight, Runnable action) {
+        var button = glass.action(label, description, action);
+        glass.rowItem(header, button, 31, weight);
+        return button;
+    }
+
+    void refreshGrid() {
+        if (grid == null) return;
+        boolean search = panel.searching();
+        grid.setVisibility(!panel.isOpen() || search ? View.VISIBLE : View.GONE);
+        if (grid.getVisibility() == View.VISIBLE) {
+            int kind = editor == null ? 0 : editor.inputType & InputType.TYPE_MASK_CLASS;
+            grid.layoutKeys(symbols, kind, side, search);
+        }
+    }
+
+    boolean uppercase() { return (shifted || locked) && !panel.searching(); }
+    boolean capsLocked() { return locked; }
+    String languageLabel() { return language.label; }
+    String spaceLabel() { return language.title; }
+    boolean glideEnabled() {
+        return editor != null && !privateEditor && !simpleField &&
+                prefs.getBoolean("glide", true) && (language == Language.BN || lexicon() != null);
+    }
+
+    void shift() {
+        if (panel.searching()) return;
+        long now = SystemClock.uptimeMillis();
+        if (locked) { locked = false; shifted = false; shiftTime = 0; }
+        else if (shiftTime != 0 && now - shiftTime < 350) { locked = true; shifted = true; }
+        else { shifted = !shifted; shiftTime = now; }
+        grid.updateShift();
+    }
+
+    void numbers() {
+        symbols = symbols == 0 ? 1 : 0;
+        refreshGrid();
+    }
+
+    void otherSymbols() {
+        symbols = symbols == 1 ? 2 : 1;
+        refreshGrid();
+    }
+
+    void cycleLanguage() {
+        if (!panel.searching()) setLanguage(Language.values()[(language.ordinal()+1) % Language.values().length]);
+    }
+
+    void languageMenu(View view) {
+        var menu = new PopupMenu(this, view);
+        for (var lang : Language.values()) menu.getMenu().add(lang.title).setOnMenuItemClickListener(item -> {
+            setLanguage(lang);
+            return true;
+        });
+        for (int value = -1; value <= 1; value++) {
+            final int position = value;
+            menu.getMenu().add(value == -1 ? "Left hand" : value == 1 ? "Right hand" : "Full width")
+                    .setOnMenuItemClickListener(item -> { side = position; refreshGrid(); return true; });
+        }
+        menu.getMenu().add("Android keyboard picker").setOnMenuItemClickListener(item -> {
+            getSystemService(android.view.inputmethod.InputMethodManager.class).showInputMethodPicker();
+            return true;
+        });
+        menu.getMenu().add("Opaltype settings").setOnMenuItemClickListener(item -> {
+            launch(SetupActivity.class);
+            return true;
+        });
+        menu.show();
+    }
+
+    private void setLanguage(Language value) {
+        flush(false);
+        language = value;
+        prefs.edit().putString("language", value.name()).apply();
+        updateCandidates();
+        if (grid != null) grid.updateLanguage();
+    }
+
+    @Override public void onCurrentInputMethodSubtypeChanged(InputMethodSubtype subtype) {
+        if (subtype == null) return;
+        var tag = subtype.getLanguageTag();
+        if (tag.startsWith("fr")) setLanguage(Language.FR);
+        else if (tag.startsWith("bn")) setLanguage(Language.BN);
+        else if (tag.startsWith("en")) setLanguage(Language.EN);
+    }
+
+    String enterLabel() {
+        if (editor == null) return "↵";
+        if (!TextUtils.isEmpty(editor.actionLabel)) return editor.actionLabel.toString();
+        if ((editor.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0) return "↵";
+        return switch (editor.imeOptions & EditorInfo.IME_MASK_ACTION) {
+            case EditorInfo.IME_ACTION_SEARCH -> "Search";
+            case EditorInfo.IME_ACTION_SEND -> "Send";
+            case EditorInfo.IME_ACTION_NEXT -> "Next";
+            case EditorInfo.IME_ACTION_DONE -> "Done";
+            case EditorInfo.IME_ACTION_GO -> "Go";
+            case EditorInfo.IME_ACTION_PREVIOUS -> "Back";
+            default -> "↵";
+        };
+    }
+
+    void enter() {
+        if (panel.searching()) {
+            panel.submit();
+            return;
+        }
+        var ic = getCurrentInputConnection();
+        if (ic == null || editor == null) return;
+        flush(true);
+        feedback();
+        if (!(editor.actionId != 0 && ic.performEditorAction(editor.actionId)) &&
+                !sendDefaultEditorAction(true)) {
+            if (editor.inputType == InputType.TYPE_NULL) sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER);
+            else ic.commitText("\n",1);
+        }
+        shifted = wantsCapitals();
+        grid.updateShift();
+    }
+
+    void character(String token) {
+        feedback();
+        if (panel.searching()) { panel.append(token); return; }
+        var ic = getCurrentInputConnection();
+        if (ic == null) return;
+        String text = uppercase() ? token.toUpperCase(Locale.ROOT) : token;
+        boolean word = text.codePoints().allMatch(Character::isLetter) || text.equals("'") || text.equals("’");
+        wasSpace = false;
+        glideWord = "";
+        correctedFrom = correctedTo = "";
+        if (!sensitive && !simpleField && word && composing.length() < 40) {
+            composing.append(text);
+            showComposition(ic);
+            updateCandidates();
+        } else {
+            flush(!word);
+            commitDirect(text);
+        }
+        if (shifted && !locked) {
+            shifted = false;
+            shiftTime = 0;
+            grid.updateShift();
+        }
+    }
+
+    private void commitDirect(String value) {
+        var ic = getCurrentInputConnection();
+        if (ic == null) return;
+        if (editor != null && editor.inputType == InputType.TYPE_NULL && value.length() == 1) {
+            sendKeyChar(value.charAt(0));
+        } else {
+            ic.commitText(value, 1);
+        }
+    }
+
+    void space() {
+        feedback();
+        if (panel.searching()) { panel.append(" "); return; }
+        var ic = getCurrentInputConnection();
+        if (ic == null) return;
+        long now = SystemClock.uptimeMillis();
+        var before = wasSpace && !sensitive && !simpleField && now - spaceTime < 440
+                ? ic.getTextBeforeCursor(3,0) : null;
+        if (before != null && before.length() >= 2 && before.charAt(before.length()-1) == ' '
+                && Character.isLetterOrDigit(before.charAt(before.length()-2))) {
+            ic.beginBatchEdit();
+            ic.deleteSurroundingText(1, 0);
+            ic.commitText(". ", 1);
+            ic.endBatchEdit();
+            wasSpace = false;
+            correctedFrom = correctedTo = "";
+        } else {
+            flush(true);
+            commitDirect(" ");
+            wasSpace = true;
+            spaceTime = now;
+        }
+        glideWord = "";
+        shifted = !sensitive && !simpleField && wantsCapitals();
+        grid.updateShift();
+        updateCandidates();
+    }
+
+    void delete() {
+        feedback();
+        if (panel.searching()) { panel.erase(); return; }
+        var ic = getCurrentInputConnection();
+        if (ic == null) return;
+        wasSpace = false;
+        if (editor != null && editor.inputType == InputType.TYPE_NULL) {
+            sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL);
+            return;
+        }
+        if (composing.length() > 0) {
+            composing.setLength(composing.offsetByCodePoints(composing.length(), -1));
+            showComposition(ic);
+            if (composing.length() == 0) {
+                ic.finishComposingText();
+                compositionAcknowledged = false;
+            }
+            glideWord = "";
+            updateCandidates();
+            return;
+        }
+        if (selectionStart != selectionEnd) {
+            ic.commitText("", 1);
+            return;
+        }
+        if (sensitive) {
+            ic.deleteSurroundingTextInCodePoints(1, 0);
+            return;
+        }
+        var before = ic.getTextBeforeCursor(96, 0);
+        if (before == null || before.length() == 0) {
+            ic.deleteSurroundingTextInCodePoints(1,0);
+            return;
+        }
+        String prefix = before.toString();
+        if (!correctedFrom.isEmpty() && prefix.endsWith(correctedTo + " ")) {
+            ic.beginBatchEdit();
+            ic.deleteSurroundingText(correctedTo.length()+1, 0);
+            ic.commitText(correctedFrom, 1);
+            ic.endBatchEdit();
+            correctedFrom = correctedTo = "";
+        } else if (!glideWord.isEmpty() && prefix.endsWith(glideWord)) {
+            ic.deleteSurroundingText(glideWord.length(), 0);
+        } else {
+            clusters.setText(prefix);
+            int end = clusters.last();
+            int start = clusters.previous();
+            ic.deleteSurroundingText(end - Math.max(0, start), 0);
+        }
+        glideWord = "";
+        updateCandidates();
+    }
+
+    void moveCursor(int delta, boolean selecting) {
+        flush(false);
+        glideWord = "";
+        correctedFrom = correctedTo = "";
+        int key = delta > 0 ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT;
+        for (int n = 0; n < Math.min(10, Math.abs(delta)); n++) cursorEvent(key, selecting);
+    }
+
+    void moveCursorLine(boolean forward, boolean selecting) {
+        flush(false);
+        glideWord = "";
+        correctedFrom = correctedTo = "";
+        cursorEvent(forward ? KeyEvent.KEYCODE_DPAD_DOWN : KeyEvent.KEYCODE_DPAD_UP, selecting);
+    }
+
+    private void cursorEvent(int code, boolean selecting) {
+        var ic = getCurrentInputConnection();
+        if (ic == null) return;
+        long now = SystemClock.uptimeMillis();
+        int state = selecting ? KeyEvent.META_SHIFT_ON : 0;
+        ic.sendKeyEvent(new KeyEvent(now,now,KeyEvent.ACTION_DOWN,code,0,state));
+        ic.sendKeyEvent(new KeyEvent(now,now,KeyEvent.ACTION_UP,code,0,state));
+    }
+
+    void glide(String trace) {
+        var model = language == Language.BN ? banglaGlide : lexicon();
+        if (model == null || trace.length() < 2 || panel.isOpen()) return;
+        String decoded = model.glide(trace);
+        if (decoded.isEmpty()) return;
+        flush(false);
+        String value = uppercase() ? matchCase("A", decoded) : decoded;
+        if (language == Language.BN) value = Bangla.candidates(value).get(0);
+        commitDirect(value + " ");
+        previousWord = value.toLowerCase(Locale.ROOT);
+        glideWord = value + " ";
+        shifted = false;
+        grid.updateShift();
+        updateCandidates();
+    }
+
+    private void showComposition(InputConnection ic) {
+        String text = composing.toString();
+        String display = language == Language.BN ? Bangla.candidates(text).get(0) : text;
+        ic.setComposingText(display, 1);
+    }
+
+    @Override public void onUpdateSelection(int oldStart, int oldEnd, int newStart, int newEnd,
+                                             int candStart, int candEnd) {
+        super.onUpdateSelection(oldStart,oldEnd,newStart,newEnd,candStart,candEnd);
+        selectionStart = newStart;
+        selectionEnd = newEnd;
+        if (composing.length() == 0) return;
+        if (newStart == newEnd && candStart >= 0 && candEnd == newEnd) {
+            compositionAcknowledged = true;
+        } else if (compositionAcknowledged) {
+            var ic = getCurrentInputConnection();
+            if (ic != null && candStart >= 0) ic.finishComposingText();
+            clearComposition();
+            updateCandidates();
+        }
+    }
+
+    void flush(boolean allowCorrection) {
+        if (composing.length() == 0) return;
+        var ic = getCurrentInputConnection();
+        String raw = composing.toString();
+        String output = raw;
+        if (language == Language.BN) {
+            output = Bangla.candidates(raw).get(0);
+        } else if (allowCorrection && !privateEditor && prefs.getBoolean("autocorrect", true)) {
+            String shortcut = prefs.getString("replace:" + raw.toLowerCase(Locale.ROOT), null);
+            if (shortcut == null && raw.equalsIgnoreCase("omw")) shortcut = "On my way!";
+            if (shortcut != null) output = shortcut;
+            else if (predictionInput.equals(raw) && !predictionCorrection.equals(raw)) {
+                output = matchCase(raw, predictionCorrection);
+            }
+            if (!raw.equals(output)) {
+                correctedFrom = raw;
+                correctedTo = output;
+            }
+        }
+        if (ic != null) ic.commitText(output, 1);
+        previousWord = output.toLowerCase(Locale.ROOT);
+        clearComposition();
+        updateCandidates();
+    }
+
+    private void select(String word) {
+        var ic = getCurrentInputConnection();
+        if (ic == null) return;
+        ic.commitText(word + " ", 1);
+        previousWord = word.toLowerCase(Locale.ROOT);
+        clearComposition();
+        shifted = false;
+        grid.updateShift();
+        updateCandidates();
+    }
+
+    void insertFromPanel(String text) {
+        if (privateEditor) return;
+        flush(false);
+        commitDirect(text);
+        panel.open(ToolsPanel.Mode.NONE);
+    }
+
+    void insertTranslation(String text) {
+        var ic = getCurrentInputConnection();
+        if (ic == null || privateEditor) return;
+        var before = ic.getTextBeforeCursor(1, 0);
+        boolean needsSpace = before != null && before.length() > 0 &&
+                Character.isLetterOrDigit(before.charAt(0)) && !text.isEmpty() &&
+                Character.isLetterOrDigit(text.codePointAt(0)) && selectionStart == selectionEnd;
+        insertFromPanel(needsSpace ? " " + text : text);
+    }
+
+    boolean accepts(String type) {
+        if (editor == null || privateEditor || editor.contentMimeTypes == null) return false;
+        for (String mime : editor.contentMimeTypes) if (ClipDescription.compareMimeTypes(type, mime)) return true;
+        return false;
+    }
+
+    boolean insertMedia(MediaShelf.Attachment item) {
+        var ic = getCurrentInputConnection();
+        if (ic == null || !accepts(item.mime())) return false;
+        flush(false);
+        var info = new InputContentInfo(item.uri(), new ClipDescription(item.title(),
+                new String[] {item.mime()}), item.link());
+        return ic.commitContent(info, InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null);
+    }
+
+    private void clearComposition() {
+        composing.setLength(0);
+        compositionAcknowledged = false;
+        predictionInput = predictionCorrection = "";
+        queryRevision++;
+    }
+
+    private Lexicon lexicon() { return language == Language.EN ? english : language == Language.FR ? french : null; }
+    private String predictionInput = "", predictionCorrection = "";
+
+    private void updateCandidates() {
+        if (pendingSuggestions != null) main.removeCallbacks(pendingSuggestions);
+        final int revision = ++queryRevision;
+        String raw = composing.toString();
+        Lexicon model = lexicon();
+        if (privateEditor || simpleField) {
+            candidates = List.of();
+        } else if (raw.isEmpty()) {
+            candidates = language == Language.BN ? List.of("আমি","তুমি","ভালো")
+                    : language == Language.FR ? FR_NEXT.getOrDefault(previousWord, FR_START)
+                    : EN_NEXT.getOrDefault(previousWord, EN_START);
+        } else if (language == Language.BN) {
+            candidates = Bangla.candidates(raw);
+        } else {
+            var top = new ArrayList<String>();
+            top.add(raw);
+            if (model != null) {
+                for (var word : model.complete(raw)) {
+                    String output = matchCase(raw, word);
+                    if (!top.contains(output)) top.add(output);
+                }
+                pendingSuggestions = () -> languageWorker.execute(() -> {
+                    String correction = model.correction(raw);
+                    var options = model.suggestions(raw);
+                    main.post(() -> {
+                        if (revision != queryRevision) return;
+                        predictionInput = raw;
+                        predictionCorrection = correction;
+                        var matching = new ArrayList<String>(3);
+                        for (var word : options) matching.add(matchCase(raw, word));
+                        candidates = matching;
+                        renderCandidates();
+                    });
+                });
+                main.postDelayed(pendingSuggestions, 40);
+            }
+            candidates = top;
+        }
+        renderCandidates();
+    }
+
+    private void renderCandidates() {
+        if (candidateViews == null) return;
+        for (int index=0; index<candidateViews.length; index++) {
+            var button = candidateViews[index];
+            String value = index < candidates.size() ? candidates.get(index) : "";
+            if (index == 0 && offerPaste()) {
+                String excerpt = clipboardOffer.replaceAll("\\s+", " ");
+                int length = Math.min(excerpt.length(), 14);
+                value = "Paste " + excerpt.substring(0, length) + (length < excerpt.length() ? "…" : "");
+            }
+            if (!TextUtils.equals(button.getText(), value)) button.setText(value);
+            if (button.isEnabled() != !value.isEmpty()) button.setEnabled(!value.isEmpty());
+        }
+    }
+
+    private static String matchCase(String original, String suggestion) {
+        if (original.length() > 1 && original.equals(original.toUpperCase(Locale.ROOT))) {
+            return suggestion.toUpperCase(Locale.ROOT);
+        }
+        if (!original.isEmpty() && !suggestion.isEmpty() && Character.isUpperCase(original.charAt(0))) {
+            return Character.toUpperCase(suggestion.charAt(0)) + suggestion.substring(1);
+        }
+        return suggestion;
+    }
+
+    private boolean wantsCapitals() {
+        var ic = getCurrentInputConnection();
+        if (editor == null || ic == null || (editor.inputType & InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_TEXT) {
+            return false;
+        }
+        return ic.getCursorCapsMode(editor.inputType) != 0;
+    }
+
+    private void feedback() {
+        if (grid == null) return;
+        if (prefs.getBoolean("haptics", true)) grid.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+        if (prefs.getBoolean("sound", false)) {
+            getSystemService(android.media.AudioManager.class)
+                    .playSoundEffect(android.media.AudioManager.FX_KEYPRESS_STANDARD, .35f);
+        }
+    }
+
+    List<String> clips() {
+        if (privateEditor || !prefs.getBoolean("clipboard", false)) return List.of();
+        readClipboard();
+        return new ArrayList<>(recentClips);
+    }
+
+    void clearClips() {
+        recentClips.clear();
+        skippedClip = currentClip();
+        clipboardOffer = null;
+        renderCandidates();
+    }
+
+    private String skippedClip, clipboardOffer;
+    private long clipboardTime;
+    private final Runnable expireClipboardOffer = this::renderCandidates;
+
+    private boolean offerPaste() {
+        return clipboardOffer != null && composing.length() == 0 && !privateEditor && !simpleField &&
+                prefs.getBoolean("clipboard", false) && SystemClock.uptimeMillis() - clipboardTime < 60_000;
+    }
+    private String currentClip() {
+        var desc = clipboard.getPrimaryClipDescription();
+        if (desc == null || !desc.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN)) return null;
+        var extras = desc.getExtras();
+        if (extras != null && extras.getBoolean("android.content.extra.IS_SENSITIVE")) return null;
+        var clip = clipboard.getPrimaryClip();
+        if (clip == null || clip.getItemCount() == 0 ||
+                !clip.getDescription().hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN)) return null;
+        var activeExtras = clip.getDescription().getExtras();
+        if (activeExtras != null && activeExtras.getBoolean("android.content.extra.IS_SENSITIVE")) return null;
+        var text = clip.getItemAt(0).getText();
+        return TextUtils.isEmpty(text) || text.length() > 4096 ? null : text.toString();
+    }
+
+    private void readClipboard() {
+        if (privateEditor || !isInputViewShown() || !prefs.getBoolean("clipboard", false)) return;
+        String value = currentClip();
+        if (value == null || value.equals(skippedClip)) return;
+        skippedClip = null;
+        if (!value.equals(recentClips.peekFirst())) {
+            clipboardOffer = value;
+            clipboardTime = SystemClock.uptimeMillis();
+            main.removeCallbacks(expireClipboardOffer);
+            main.postDelayed(expireClipboardOffer, 60_050);
+            renderCandidates();
+        }
+        recentClips.remove(value);
+        recentClips.addFirst(value);
+        while (recentClips.size() > 20) recentClips.removeLast();
+    }
+
+    void launch(Class<?> activity) {
+        startActivity(new Intent(this, activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    }
+
+    void post(Runnable work) { main.post(work); }
+
+    void openEmoji() {
+        if (!privateEditor) panel.open(ToolsPanel.Mode.EMOJI);
+    }
+
+    boolean privateInput() { return privateEditor; }
+    boolean isDictating() { return speech != null; }
+
+    void toggleSpeech() {
+        if (speech != null) {
+            speech.stopListening();
+            return;
+        }
+        if (privateEditor || editor == null) return;
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            toast("Allow microphone access in Opaltype settings");
+            launch(SetupActivity.class);
+            return;
+        }
+        if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+            toast("On-device dictation is unavailable on this device");
+            return;
+        }
+        flush(false);
+        final int generation = session;
+        final SpeechRecognizer recognizer;
+        try {
+            recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(this);
+        } catch (UnsupportedOperationException error) {
+            toast("On-device dictation is unavailable on this device");
+            return;
+        }
+        speech = recognizer;
+        recognizer.setRecognitionListener(new RecognitionListener() {
+            @Override public void onReadyForSpeech(Bundle params) {}
+            @Override public void onBeginningOfSpeech() {}
+            @Override public void onRmsChanged(float rmsdB) {}
+            @Override public void onBufferReceived(byte[] buffer) {}
+            @Override public void onEndOfSpeech() {}
+            @Override public void onError(int error) {
+                if (speech != recognizer || generation != session) return;
+                toast("Dictation unavailable or no speech detected");
+                stopSpeech();
+            }
+            @Override public void onResults(Bundle results) {
+                if (speech != recognizer || generation != session) return;
+                var words = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                if (words != null && !words.isEmpty() && !privateEditor) {
+                    String utterance = words.get(0).strip();
+                    if (!utterance.isEmpty()) {
+                        var ic = getCurrentInputConnection();
+                        if (ic != null) {
+                            boolean hadWord = composing.length() > 0;
+                            flush(false);
+                            var previous = ic.getTextBeforeCursor(1, 0);
+                            boolean join = hadWord || (previous != null && previous.length() > 0 &&
+                                    Character.isLetterOrDigit(previous.charAt(0)));
+                            commitDirect((join && Character.isLetterOrDigit(utterance.codePointAt(0)) ?
+                                    " " : "") + utterance);
+                        }
+                    }
+                }
+                stopSpeech();
+            }
+            @Override public void onPartialResults(Bundle partialResults) {}
+            @Override public void onEvent(int eventType, Bundle params) {}
+        });
+        var request = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language.tag)
+                .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
+        speech.startListening(request);
+        refreshGrid();
+    }
+
+    private void stopSpeech() {
+        if (speech == null) return;
+        var recognizer = speech;
+        speech = null;
+        recognizer.destroy();
+        if (grid != null && panel != null) refreshGrid();
+    }
+
+    void toast(String message) {
+        android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show();
+    }
+}

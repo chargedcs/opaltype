@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<input-method xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="dev.opaltype.SetupActivity"
+    android:supportsSwitchingToNextInputMethod="true">
+    <subtype android:label="@string/english" android:languageTag="en-CA"
+        android:imeSubtypeMode="keyboard" android:isAsciiCapable="true" />
+    <subtype android:label="@string/french" android:languageTag="fr-CA"
+        android:imeSubtypeMode="keyboard" android:isAsciiCapable="true" />
+    <subtype android:label="@string/bangla" android:languageTag="bn-BD-t-en"
+        android:imeSubtypeMode="keyboard" android:isAsciiCapable="true" />
+</input-method>

@@ -1,0 +1,19 @@
+plugins {
+    id 'com.android.application' version '9.5.0'
+}
+android {
+    namespace 'dev.opaltype'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'dev.opaltype'
+        minSdk 33
+        testInstrumentationRunner 'dev.opaltype.Smoke'
+        targetSdk 36
+        versionCode 1
+        versionName '0.1.0'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

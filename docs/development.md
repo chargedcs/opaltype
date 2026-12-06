@@ -1,0 +1,57 @@
+# Development
+
+## Editor integration
+
+The Android IME is the normal entry point. Editor type controls the key layout and actions. Sensitive fields disable the auxiliary panels and learning, and local history avoids clipboard items flagged as sensitive. Normal typing, dictionary lookup, and emoji search are local. KLIPY receives a submitted media query or saved content ID. Dictation uses the on-device speech recognizer after the user taps the mic.
+
+Imported files belong to the app and are limited to GIF, PNG, WebP and JPEG, up to 18 MB and 4096 × 4096 pixels. The Android document picker supplies each selected file. The content provider grants a receiving text field read access to the selected object only. Online favourites retain a title and ID and retrieve media from KLIPY when needed. Android delivers animated images if the receiving app accepts the format.
+
+## Dependencies and data
+
+JDK 17 and Android SDK 36 are required to build. Use Python 3 for data regeneration. The two FreeDict source archives are provided alongside the project for redistribution. Their stock public metadata publishes the source URLs and SHA-512 digests.
+
+```sh
+mkdir -p work/data
+cp docs/sources/eng-fra-0.1.6.tar.xz work/data/eng-fra.tar.xz
+cp docs/sources/fra-eng-0.4.1.tar.xz work/data/fra-eng.tar.xz
+curl -fL https://freedict.org/freedict-database.json -o work/data/freedict.json
+curl -fL https://raw.githubusercontent.com/wooorm/dictionaries/main/dictionaries/en-CA/index.dic -o work/data/en-CA.dic
+curl -fL https://raw.githubusercontent.com/wooorm/dictionaries/main/dictionaries/fr/index.dic -o work/data/fr.dic
+curl -fL https://raw.githubusercontent.com/hermitdave/FrequencyWords/master/content/2018/en/en_50k.txt -o work/data/en.freq
+curl -fL https://raw.githubusercontent.com/hermitdave/FrequencyWords/master/content/2018/fr/fr_50k.txt -o work/data/fr.freq
+curl -fL https://unicode.org/Public/17.0.0/emoji/emoji-test.txt -o work/data/emoji-test.txt
+python3 scripts/build-data.py
+```
+
+The English and French keyboard lists start with regional overrides. Common words are ranked by frequency and completions are indexed. The glide decoder ranks touch paths against a local lexicon. Bangla uses phonetic rules, a small preferred-spelling list, and a candidate to keep the Latin original. Bangla glide currently searches the preferred-spelling list. The keyboard offers suggestions above the keys. Apple-only system integrations and editor-owned features such as cross-device clipboard and touch selection handles depend on the platform or host app.
+
+## Device checks
+
+The Android smoke runner opens the packaged dictionaries and emoji data, imports a synthetic GIF and reads back its shared URI, and checks that a synthetic KLIPY favourite stores a reference.
+
+```sh
+./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell am instrument -w dev.opaltype.test/dev.opaltype.Smoke
+```
+
+
+Enable the keyboard on an Android 13+ device or emulator. Open a normal input field, a password field, and an editor that advertises GIF or image support. Exercise language switching, candidate replacement, long-press accents, typing into the password field, emoji, dictionary in both directions, import and delete, favourite restoration, dictation, and clipboard clearing. For rendering and key latency, measure frame times after repeated typing and gliding in light and dark mode. Keep test input fictional.
+
+The optional KLIPY integration uses its published search, posts, and register-share API. Use an API key enabled for GIF and sticker search. Full-resolution files stream on demand. Submitted media search uses the provider's high content filter. [KLIPY API docs](https://docs.klipy.com/) · [API terms](https://klipy.com/support/api-terms)
+
+## Performance and verification
+
+A 720 × 1348 Android 37 Cuttlefish guest with 2 vCPUs and guest SwiftShader ran the signed debug build. After opening the stock Messaging editor and warming the keyboard, 80 synthetic taps produced 77 reported frames. Android `gfxinfo` reported 15 ms median and 29 ms p95. The median and p95 exclude app startup. The JVM benchmark with 48,240 English words measured about 0.21 ms p95 per two queries on the test host for the glide decoder. Run `tests/EngineBenchmark.java` with the engine classes and project root as the working directory to repeat the JVM measurements.
+
+The final build and lint passed for debug and release. Cuttlefish verified typing in three languages, an English glide, composition across hide/show, and translations inserted in both directions. The smoke runner checked the bundled emoji, local GIF import and Android content-URI readback, and saved references with a fixture. Live KLIPY requests need an API key. Dictation depends on a compatible on-device recognizer. Physical-device latency remains unmeasured.
+
+## Signing and releases
+
+Build updates with a stable Android signing key stored outside the repository. Configure a release signing profile locally in Android Studio, or align and sign the unsigned release with Android SDK Build Tools. Publication and production credentials are managed separately from source control.
+
+```sh
+./gradlew :app:assembleRelease :app:lintRelease
+apksigner verify --verbose opaltype-signed.apk
+```
