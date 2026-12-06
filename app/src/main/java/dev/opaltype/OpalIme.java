@@ -102,6 +102,8 @@ public final class OpalIme extends InputMethodService {
     private Runnable pendingSuggestions;
     private WindowManager windowManager;
     private PopupWindow languagePopup;
+    private record TypingKeys(int symbols, boolean shifted, boolean locked, long shiftTime) {}
+    private TypingKeys typingKeys;
     private ValueAnimator panelMotion;
     private int motionRevision;
     private final java.util.function.Consumer<Boolean> blurListener = this::applyGlass;
@@ -212,6 +214,7 @@ public final class OpalIme extends InputMethodService {
         selectionStart = info.initialSelStart;
         selectionEnd = info.initialSelEnd;
         clearComposition();
+        typingKeys = null;
         locked = false;
         shifted = !simpleField && !sensitive && wantsCapitals();
         wasSpace = false;
@@ -241,6 +244,7 @@ public final class OpalIme extends InputMethodService {
         clearPanelMotion();
         if (languagePopup != null) languagePopup.dismiss();
         stopSpeech();
+        restoreTypingKeys();
         if (panel != null && panel.isOpen()) {
             panel.reset();
             drawHeader();
@@ -339,10 +343,29 @@ public final class OpalIme extends InputMethodService {
         boolean wasSearching = panel.searching();
         clearPanelMotion();
         change.run();
+        boolean searching = panel.searching();
+        if (wasSearching != searching) {
+            if (searching) {
+                typingKeys = new TypingKeys(symbols, shifted, locked, shiftTime);
+                shiftTime = 0;
+            } else {
+                restoreTypingKeys();
+            }
+        }
+        if (speech != null) stopSpeech();
         drawHeader();
-        boolean keyboardChanged = wasOpen != panel.isOpen() || wasSearching != panel.searching();
+        boolean keyboardChanged = wasOpen != panel.isOpen() || wasSearching != searching;
         if (keyboardChanged) refreshGrid();
         animatePanel(previousHeight, keyboardChanged && grid.isShown(), true);
+    }
+
+    private void restoreTypingKeys() {
+        if (typingKeys == null) return;
+        symbols = typingKeys.symbols();
+        shifted = typingKeys.shifted();
+        locked = typingKeys.locked();
+        shiftTime = typingKeys.shiftTime();
+        typingKeys = null;
     }
 
     void transitionResults(Runnable change) {
@@ -419,7 +442,7 @@ public final class OpalIme extends InputMethodService {
         }
     }
 
-    boolean uppercase() { return (shifted || locked) && !panel.searching(); }
+    boolean uppercase() { return shifted || locked; }
     boolean capsLocked() { return locked; }
     String languageLabel() { return language.label; }
     String spaceLabel() { return language.title; }
@@ -429,7 +452,6 @@ public final class OpalIme extends InputMethodService {
     }
 
     void shift() {
-        if (panel.searching()) return;
         long now = SystemClock.uptimeMillis();
         if (locked) { locked = false; shifted = false; shiftTime = 0; }
         else if (shiftTime != 0 && now - shiftTime < 350) { locked = true; shifted = true; }
@@ -448,7 +470,7 @@ public final class OpalIme extends InputMethodService {
     }
 
     void languageMenu(View anchor) {
-        if (panel.searching() || languagePopup != null) return;
+        if (languagePopup != null) return;
         var options = new LinearLayout(this);
         options.setOrientation(LinearLayout.VERTICAL);
         int padding = glass.dp(8);
@@ -581,10 +603,14 @@ public final class OpalIme extends InputMethodService {
 
     void character(String token) {
         feedback();
-        if (panel.searching()) { panel.append(token); return; }
+        String text = uppercase() ? token.toUpperCase(Locale.ROOT) : token;
+        if (panel.searching()) {
+            panel.append(text);
+            consumeShift();
+            return;
+        }
         var ic = getCurrentInputConnection();
         if (ic == null) return;
-        String text = uppercase() ? token.toUpperCase(Locale.ROOT) : token;
         boolean word = text.codePoints().allMatch(Character::isLetter) || text.equals("'") || text.equals("’");
         wasSpace = false;
         glideWord = "";
@@ -597,6 +623,10 @@ public final class OpalIme extends InputMethodService {
             flush(!word);
             commitDirect(text);
         }
+        consumeShift();
+    }
+
+    private void consumeShift() {
         if (shifted && !locked) {
             shifted = false;
             shiftTime = 0;
@@ -976,7 +1006,7 @@ public final class OpalIme extends InputMethodService {
     void post(Runnable work) { main.post(work); }
 
     void openEmoji() {
-        if (!privateEditor) panel.open(ToolsPanel.Mode.EMOJI);
+        if (!privateEditor) panel.openEmoji();
     }
 
     boolean privateInput() { return privateEditor; }
@@ -997,7 +1027,8 @@ public final class OpalIme extends InputMethodService {
             toast("On-device dictation is unavailable on this device");
             return;
         }
-        flush(false);
+        boolean search = panel.searching();
+        if (!search) flush(false);
         final int generation = session;
         final SpeechRecognizer recognizer;
         try {
@@ -1024,16 +1055,8 @@ public final class OpalIme extends InputMethodService {
                 if (words != null && !words.isEmpty() && !privateEditor) {
                     String utterance = words.get(0).strip();
                     if (!utterance.isEmpty()) {
-                        var ic = getCurrentInputConnection();
-                        if (ic != null) {
-                            boolean hadWord = composing.length() > 0;
-                            flush(false);
-                            var previous = ic.getTextBeforeCursor(1, 0);
-                            boolean join = hadWord || (previous != null && previous.length() > 0 &&
-                                    Character.isLetterOrDigit(previous.charAt(0)));
-                            commitDirect((join && Character.isLetterOrDigit(utterance.codePointAt(0)) ?
-                                    " " : "") + utterance);
-                        }
+                        if (search) panel.appendDictation(utterance);
+                        else commitDictation(utterance);
                     }
                 }
                 stopSpeech();
@@ -1047,6 +1070,17 @@ public final class OpalIme extends InputMethodService {
                 .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
         speech.startListening(request);
         refreshGrid();
+    }
+
+    private void commitDictation(String utterance) {
+        var ic = getCurrentInputConnection();
+        if (ic == null) return;
+        boolean hadWord = composing.length() > 0;
+        flush(false);
+        var previous = ic.getTextBeforeCursor(1, 0);
+        boolean join = hadWord || (previous != null && previous.length() > 0 &&
+                Character.isLetterOrDigit(previous.charAt(0)));
+        commitDirect((join && Character.isLetterOrDigit(utterance.codePointAt(0)) ? " " : "") + utterance);
     }
 
     private void stopSpeech() {

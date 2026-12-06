@@ -109,27 +109,26 @@ final class KeyGrid extends LinearLayout {
         var bottom = row(side, 0);
         float flank = landscape ? 1.8f : 2.1f;
         utility(bottom, symbols == 0 ? "123" : "ABC", "Letters and symbols", height, flank, ime::numbers);
-        var space = utility(bottom, search ? "space" : "", "Space", height, landscape ? 4.75f : 4.35f, ime::space);
-        if (!search) {
-            space.setTag("spacebar");
-            space.setGravity(Gravity.END | Gravity.BOTTOM);
-            space.setPaddingRelative(glass.dp(9), 0, glass.dp(9), glass.dp(4));
-            space.setIncludeFontPadding(false);
-            space.setTextSize(10);
-            space.setTextColor(glass.dark ? 0xffb3b3b3 : 0xff6d6d6d);
-            glass.font(space, 570, 14);
-            updateLanguage();
-            setupSpacebar(space);
-        }
-        utility(bottom, search ? "Search" : ime.enterLabel(), "Enter", height, flank, ime::enter);
+        var space = utility(bottom, "", "Space", height, landscape ? 4.75f : 4.35f, ime::space);
+        space.setTag("spacebar");
+        space.setGravity(Gravity.END | Gravity.BOTTOM);
+        space.setPaddingRelative(glass.dp(9), 0, glass.dp(9), glass.dp(4));
+        space.setIncludeFontPadding(false);
+        space.setTextSize(10);
+        space.setTextColor(glass.dark ? 0xffb3b3b3 : 0xff6d6d6d);
+        glass.font(space, 570, 14);
+        updateLanguage();
+        setupSpacebar(space);
+        utility(bottom, search ? "↵" : ime.enterLabel(), search ? "Submit search" : "Enter",
+                height, flank, ime::enter);
         if (landscape) {
-            if (!search && !ime.privateInput()) landscapeControls(bottom);
+            if (!ime.privateInput()) landscapeControls(bottom);
         } else {
             var controls = row(side, 5);
             int top = glass.dp(4);
             controls.setPadding(controls.getPaddingLeft(), top, controls.getPaddingRight(), 0);
             controls.setMinimumHeight(glass.dp(33) + 2 * glass.dp(3) + top);
-            if (!search && !ime.privateInput()) {
+            if (!ime.privateInput()) {
                 glass.rowItem(controls, glass.icon(R.drawable.keyboard_emoji, "Emoji", ime::openEmoji), 33, 1);
                 glass.rowItem(controls, new View(getContext()), 33, 4.2f);
                 glass.rowItem(controls, microphone(), 33, 1);
@@ -295,6 +294,7 @@ final class KeyGrid extends LinearLayout {
                         if (horizontal == 0 && !vertical) return true;
                         tracking = true;
                         view.removeCallbacks(hold);
+                        if (candidateSearch) return true;
                         if (horizontal != 0) {
                             ime.moveCursor(horizontal, selecting);
                             x = event.getX();

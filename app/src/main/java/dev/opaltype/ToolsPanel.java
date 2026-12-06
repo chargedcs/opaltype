@@ -92,6 +92,11 @@ final class ToolsPanel extends LinearLayout {
         };
     }
 
+    void openEmoji() {
+        if (mode == Mode.EMOJI && searching) toggleSearch();
+        else open(Mode.EMOJI);
+    }
+
     void open(Mode requested) {
         ime.transitionPanel(() -> {
             reset();
@@ -130,6 +135,12 @@ final class ToolsPanel extends LinearLayout {
         if (query.length() + text.length() > 80) return;
         query.append(text);
         queryChanged();
+    }
+
+    void appendDictation(String text) {
+        if (!searching) return;
+        boolean separator = query.length() > 0 && !Character.isWhitespace(query.charAt(query.length() - 1));
+        append(separator ? " " + text : text);
     }
 
     void erase() {
