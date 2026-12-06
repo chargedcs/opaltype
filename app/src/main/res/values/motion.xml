@@ -1,0 +1,6 @@
+<resources>
+    <style name="GlassPopupAnimation">
+        <item name="android:windowEnterAnimation">@anim/glass_popup_enter</item>
+        <item name="android:windowExitAnimation">@anim/glass_popup_exit</item>
+    </style>
+</resources>

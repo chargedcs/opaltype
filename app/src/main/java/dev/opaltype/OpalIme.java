@@ -2,11 +2,13 @@
 package dev.opaltype;
 
 import android.Manifest;
+import android.animation.ValueAnimator;
 import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.icu.text.BreakIterator;
 import android.inputmethodservice.InputMethodService;
@@ -23,6 +25,7 @@ import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewTreeObserver;
 import android.view.WindowManager;
 import android.view.WindowInsets;
 import android.view.inputmethod.EditorInfo;
@@ -99,6 +102,8 @@ public final class OpalIme extends InputMethodService {
     private Runnable pendingSuggestions;
     private WindowManager windowManager;
     private PopupWindow languagePopup;
+    private ValueAnimator panelMotion;
+    private int motionRevision;
     private final java.util.function.Consumer<Boolean> blurListener = this::applyGlass;
 
     @Override public void onCreate() {
@@ -134,6 +139,7 @@ public final class OpalIme extends InputMethodService {
     }
 
     @Override public View onCreateInputView() {
+        clearPanelMotion();
         glass = new Glass(this);
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -187,6 +193,7 @@ public final class OpalIme extends InputMethodService {
     @Override public void onStartInput(EditorInfo info, boolean restarting) {
         super.onStartInput(info, restarting);
         session++;
+        clearPanelMotion();
         editor = info;
         if (languagePopup != null) languagePopup.dismiss();
         int variation = info.inputType & InputType.TYPE_MASK_VARIATION;
@@ -231,6 +238,7 @@ public final class OpalIme extends InputMethodService {
     }
 
     @Override public void onFinishInputView(boolean finishingInput) {
+        clearPanelMotion();
         if (languagePopup != null) languagePopup.dismiss();
         stopSpeech();
         if (panel != null && panel.isOpen()) {
@@ -251,6 +259,7 @@ public final class OpalIme extends InputMethodService {
     }
 
     @Override public void onDestroy() {
+        clearPanelMotion();
         if (languagePopup != null) languagePopup.dismiss();
         stopSpeech();
         clipboard.removePrimaryClipChangedListener(clipboardListener);
@@ -278,8 +287,8 @@ public final class OpalIme extends InputMethodService {
             inlineAction("‹  Keys", "Return to typing", 1f, () -> panel.open(ToolsPanel.Mode.NONE));
             var title = glass.text(panel.title(), 16);
             glass.rowItem(header, title, 34, 2.3f);
-            if (panel.canSearch()) inlineAction(panel.searching() ? "Done" : "Search", "Toggle search",
-                    1f, panel::toggleSearch);
+            if (panel.searching()) inlineAction("Done", "Hide search keyboard", 1f, panel::toggleSearch);
+            else glass.rowItem(header, new View(this), 31, 1f);
             return;
         }
         if (privateEditor) {
@@ -289,6 +298,7 @@ public final class OpalIme extends InputMethodService {
         inlineAction(rail ? "‹" : "◇", rail ? "Close tools" : "Open tools", .52f, () -> {
             rail = !rail;
             drawHeader();
+            GlassMotion.appear(header, glass.dp(3));
         });
         if (rail) {
             inlineAction("Emoji", null, 1, () -> panel.open(ToolsPanel.Mode.EMOJI));
@@ -321,6 +331,82 @@ public final class OpalIme extends InputMethodService {
         var button = glass.action(label, description, action);
         glass.rowItem(header, button, 31, weight);
         return button;
+    }
+
+    void transitionPanel(Runnable change) {
+        int previousHeight = visiblePanelHeight();
+        boolean wasOpen = panel.isOpen();
+        boolean wasSearching = panel.searching();
+        clearPanelMotion();
+        change.run();
+        drawHeader();
+        boolean keyboardChanged = wasOpen != panel.isOpen() || wasSearching != panel.searching();
+        if (keyboardChanged) refreshGrid();
+        animatePanel(previousHeight, keyboardChanged && grid.isShown(), true);
+    }
+
+    void transitionResults(Runnable change) {
+        int previousHeight = visiblePanelHeight();
+        change.run();
+        animatePanel(previousHeight, false, false);
+    }
+
+    private int visiblePanelHeight() {
+        var clip = root.getClipBounds();
+        return root.getHeight() - (clip == null ? 0 : clip.top);
+    }
+
+    private void animatePanel(int previousHeight, boolean keysArriving, boolean navigation) {
+        if (previousHeight == 0 || !root.isShown() || !ValueAnimator.areAnimatorsEnabled()) return;
+
+        int revision = motionRevision;
+        var tree = root.getViewTreeObserver();
+        tree.addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                if (tree.isAlive()) tree.removeOnPreDrawListener(this);
+                if (revision != motionRevision) return true;
+                int change = root.getHeight() - previousHeight;
+                if (!navigation && change == 0) return true;
+                if (!navigation) clearPanelMotion();
+                int rise = Math.max(0, change);
+                var clip = new Rect(0, 0, root.getWidth(), root.getHeight());
+                panelMotion = ValueAnimator.ofFloat(1f, 0f);
+                panelMotion.setDuration(245);
+                panelMotion.setInterpolator(GlassMotion.EASE);
+                panelMotion.addUpdateListener(animator -> {
+                    float remaining = (float) animator.getAnimatedValue();
+                    float offset = Math.max(rise, glass.dp(8)) * remaining;
+                    header.setTranslationY(offset);
+                    panel.setTranslationY(offset);
+                    panel.setAlpha(1f - .21f * remaining);
+                    if (keysArriving) {
+                        grid.setTranslationY(glass.dp(28) * remaining);
+                        grid.setAlpha(1f - .45f * remaining);
+                    }
+                    clip.top = Math.round(rise * remaining);
+                    root.setClipBounds(clip.top > 0 ? clip : null);
+                });
+                panelMotion.start();
+                return true;
+            }
+        });
+    }
+
+    private void clearPanelMotion() {
+        motionRevision++;
+        if (panelMotion != null) {
+            panelMotion.cancel();
+            panelMotion = null;
+        }
+        if (root == null) return;
+        root.setClipBounds(null);
+        header.animate().cancel();
+        header.setTranslationY(0f);
+        header.setAlpha(1f);
+        panel.setTranslationY(0f);
+        panel.setAlpha(1f);
+        grid.setTranslationY(0f);
+        grid.setAlpha(1f);
     }
 
     void refreshGrid() {
@@ -378,6 +464,7 @@ public final class OpalIme extends InputMethodService {
         face.setStroke(glass.dp(1), glass.dark ? 0xff515151 : 0xffd4d4d4);
         popup.setBackgroundDrawable(face);
         popup.setElevation(glass.dp(10));
+        popup.setAnimationStyle(ValueAnimator.areAnimatorsEnabled() ? R.style.GlassPopupAnimation : 0);
         popup.setInputMethodMode(PopupWindow.INPUT_METHOD_NOT_NEEDED);
         popup.setOutsideTouchable(true);
         popup.setOnDismissListener(() -> languagePopup = null);

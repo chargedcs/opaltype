@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Unlicense
 package dev.opaltype;
 
+import android.content.res.ColorStateList;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.widget.HorizontalScrollView;
@@ -27,6 +28,7 @@ final class ToolsPanel extends LinearLayout {
     private final ArrayList<String> recentEmoji = new ArrayList<>();
     private Mode mode = Mode.NONE;
     private boolean searching, french, stickers, favourites;
+    private String submittedQuery = "";
     private volatile int version;
     private int page;
     private String emojiGroup = "Smileys & Emotion";
@@ -53,15 +55,27 @@ final class ToolsPanel extends LinearLayout {
         queryView.setPadding(glass.dp(10), 0, glass.dp(10), 0);
         queryView.setSingleLine(true);
         queryView.setEllipsize(TextUtils.TruncateAt.START);
+        queryView.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.panel_search, 0, 0, 0);
+        queryView.setCompoundDrawableTintList(ColorStateList.valueOf(glass.dim));
+        queryView.setCompoundDrawablePadding(glass.dp(7));
+        queryView.setOnClickListener(view -> { if (!searching) toggleSearch(); });
         glass.textField(queryView);
         addView(queryView, -1, glass.dp(34));
 
-        scroll = new ScrollView(ime);
+        scroll = new ScrollView(ime) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                int maximum = resultHeightLimit();
+                if (MeasureSpec.getMode(heightSpec) != MeasureSpec.UNSPECIFIED) {
+                    maximum = Math.min(maximum, MeasureSpec.getSize(heightSpec));
+                }
+                super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(maximum, MeasureSpec.AT_MOST));
+            }
+        };
         results = new LinearLayout(ime);
         results.setOrientation(VERTICAL);
         results.setPadding(0, glass.dp(3), 0, glass.dp(4));
         scroll.addView(results, -1, -2);
-        addView(scroll, -1, glass.dp(230));
+        addView(scroll, -1, -2);
         setVisibility(GONE);
     }
 
@@ -79,19 +93,18 @@ final class ToolsPanel extends LinearLayout {
     }
 
     void open(Mode requested) {
-        reset();
-        if (requested != Mode.NONE) {
+        ime.transitionPanel(() -> {
+            reset();
+            if (requested == Mode.NONE) return;
             ime.flush(false);
             mode = requested;
-            searching = requested == Mode.DICTIONARY;
-            favourites = requested == Mode.MEDIA;
             french = false;
+            favourites = false;
+            stickers = false;
             page = 0;
             setVisibility(VISIBLE);
             render();
-        }
-        ime.drawHeader();
-        ime.refreshGrid();
+        });
     }
 
     void reset() {
@@ -99,41 +112,51 @@ final class ToolsPanel extends LinearLayout {
         mode = Mode.NONE;
         searching = false;
         query.setLength(0);
+        submittedQuery = "";
         results.removeAllViews();
         setVisibility(GONE);
     }
 
     void toggleSearch() {
         if (!canSearch()) return;
-        searching = !searching;
-        if (!searching && mode != Mode.MEDIA) query.setLength(0);
-        ime.drawHeader();
-        ime.refreshGrid();
-        render();
+        ime.transitionPanel(() -> {
+            searching = !searching;
+            scroll.requestLayout();
+            showQuery();
+        });
     }
 
     void append(String text) {
         if (query.length() + text.length() > 80) return;
         query.append(text);
-        showQuery();
-        if (mode != Mode.MEDIA) { page = 0; render(); }
+        queryChanged();
     }
 
     void erase() {
         if (query.length() == 0) return;
         query.setLength(query.offsetByCodePoints(query.length(), -1));
-        showQuery();
-        if (mode != Mode.MEDIA) { page = 0; render(); }
+        queryChanged();
+    }
+
+    private void queryChanged() {
+        if (mode != Mode.MEDIA) {
+            page = 0;
+            render();
+        } else if (!submittedQuery.isEmpty() && !submittedQuery.equals(query.toString().strip())) {
+            submittedQuery = "";
+            render();
+        } else {
+            showQuery();
+        }
     }
 
     void submit() {
-        if (mode != Mode.MEDIA) { render(); return; }
+        if (mode != Mode.MEDIA) { toggleSearch(); return; }
         String value = query.toString().strip();
         if (value.isEmpty()) return;
-        searching = false;
-        ime.drawHeader();
-        ime.refreshGrid();
-        configureHeight();
+        submittedQuery = value;
+        if (searching) toggleSearch();
+        scroll.scrollTo(0, 0);
         final int request = ++version;
         final boolean type = stickers;
         boolean frenchLocale = ime.languageLabel().equals("FR");
@@ -144,9 +167,10 @@ final class ToolsPanel extends LinearLayout {
                 var found = ime.media.search(value, type, frenchLocale);
                 ime.post(() -> {
                     if (request != version) return;
-                    results.removeAllViews();
-                    if (found.isEmpty()) message("No results");
-                    else showMedia(List.of(), found, Map.of());
+                    replaceResults(() -> {
+                        if (found.isEmpty()) message("No results");
+                        else showMedia(List.of(), found, Map.of());
+                    });
                 });
             } catch (Exception failure) {
                 ime.post(() -> { if (request == version) error("Search failed. Check your connection and media settings."); });
@@ -156,10 +180,10 @@ final class ToolsPanel extends LinearLayout {
 
     private void render() {
         final int request = ++version;
-        configureHeight();
+        scroll.scrollTo(0, 0);
         showQuery();
         tabs.removeAllViews();
-        results.removeAllViews();
+        if (mode == Mode.CLIPBOARD || mode == Mode.MEDIA) results.removeAllViews();
         switch (mode) {
             case EMOJI -> emoji(request);
             case DICTIONARY -> dictionary(request);
@@ -169,26 +193,30 @@ final class ToolsPanel extends LinearLayout {
         }
     }
 
-    private void configureHeight() {
+    private int resultHeightLimit() {
         boolean landscape = getResources().getConfiguration().orientation ==
                 android.content.res.Configuration.ORIENTATION_LANDSCAPE;
-        var params = scroll.getLayoutParams();
-        params.height = glass.dp(searching ? landscape ? 70 : 111 : landscape ? 158 : 232);
-        scroll.setLayoutParams(params);
-        scroll.scrollTo(0, 0);
+        return glass.dp(searching ? landscape ? 70 : 111 : landscape ? 158 : 232);
+    }
+
+    private void replaceResults(Runnable content) {
+        ime.transitionResults(() -> {
+            results.removeAllViews();
+            content.run();
+        });
     }
 
     private void showQuery() {
-        queryView.setVisibility(searching || (mode == Mode.MEDIA && !favourites) ? VISIBLE : GONE);
-        queryView.setText(query.length() == 0 ? switch (mode) {
-            case MEDIA -> ime.media.configured() ? "Search KLIPY" : stickers ? "Search stickers" : "Search GIFs";
-            case DICTIONARY -> "Type one word";
+        queryView.setVisibility(canSearch() ? VISIBLE : GONE);
+        String hint = switch (mode) {
+            case MEDIA -> stickers ? "Search stickers" : "Search GIFs";
+            case DICTIONARY -> "Look up one word";
             default -> "Find an emoji";
-        } : query.toString());
-        queryView.setContentDescription(queryView.getText());
-        queryView.setOnClickListener(view -> {
-            if (!searching) toggleSearch();
-        });
+        };
+        boolean empty = query.length() == 0;
+        queryView.setText(empty ? hint : query.toString());
+        queryView.setTextColor(empty ? glass.dim : glass.ink);
+        queryView.setContentDescription(empty ? hint : hint + ", " + query);
     }
 
     private void dictionary(int request) {
@@ -196,9 +224,15 @@ final class ToolsPanel extends LinearLayout {
         tab("Clear", () -> { query.setLength(0); render(); });
         tab("FreeDict", () -> ime.toast("Offline bilingual data by FreeDict"));
         String word = query.toString().strip();
-        if (word.isEmpty()) { message("Tap a translation to insert it."); return; }
+        if (word.isEmpty()) {
+            results.removeAllViews();
+            message("Tap a translation to insert it.");
+            return;
+        }
         if (!word.matches("[\\p{L}\\p{M}]+(?:['’-][\\p{L}\\p{M}]+)*")) {
-            message("Enter a single word."); return;
+            results.removeAllViews();
+            message("Enter a single word.");
+            return;
         }
         final boolean direction = french;
         ime.toolsWorker.execute(() -> {
@@ -206,13 +240,14 @@ final class ToolsPanel extends LinearLayout {
                 var entries = ime.data.translate(direction, word);
                 ime.post(() -> {
                     if (request != version) return;
-                    results.removeAllViews();
-                    if (entries.isEmpty()) message("No entry for " + word);
-                    for (var entry : entries) {
-                        String label = entry.partOfSpeech().isEmpty() ? entry.text()
-                                : entry.text() + "  ·  " + entry.partOfSpeech();
-                        result(label, () -> ime.insertTranslation(entry.text()));
-                    }
+                    replaceResults(() -> {
+                        if (entries.isEmpty()) message("No entry for " + word);
+                        for (var entry : entries) {
+                            String label = entry.partOfSpeech().isEmpty() ? entry.text()
+                                    : entry.text() + "  ·  " + entry.partOfSpeech();
+                            result(label, () -> { if (request == version) ime.insertTranslation(entry.text()); });
+                        }
+                    });
                 });
             } catch (java.io.IOException exception) {
                 ime.post(() -> { if (request == version) error("Dictionary data unavailable"); });
@@ -258,23 +293,27 @@ final class ToolsPanel extends LinearLayout {
                 int end = Math.min(filtered.size(), start+56);
                 ime.post(() -> {
                     if (request != version) return;
-                    var font = new android.graphics.Paint();
-                    for (int i=start; i<end; i+=8) {
-                        var row = line();
-                        for (int k=i; k<Math.min(i+8, end); k++) {
-                            var item = filtered.get(k);
-                            if (!font.hasGlyph(item.symbol())) continue;
-                            var button = glass.action(item.symbol(),item.name(), () -> pickEmoji(item.symbol()));
-                            button.setTextSize(22);
-                            glass.rowItem(row, button, 38, 1);
+                    replaceResults(() -> {
+                        var font = new android.graphics.Paint();
+                        for (int i=start; i<end; i+=8) {
+                            var row = line();
+                            for (int k=i; k<Math.min(i+8, end); k++) {
+                                var item = filtered.get(k);
+                                if (!font.hasGlyph(item.symbol())) continue;
+                                var button = glass.action(item.symbol(), item.name(), () -> {
+                                    if (request == version) pickEmoji(item.symbol());
+                                });
+                                button.setTextSize(22);
+                                glass.rowItem(row, button, 38, 1);
+                            }
                         }
-                    }
-                    if (filtered.isEmpty()) message("No emoji found");
-                    if (currentPage > 0 || end < filtered.size()) {
-                        var row = line();
-                        if (currentPage > 0) glass.rowItem(row, glass.action("Previous",null,() -> {page--; render();}),35,1);
-                        if (end < filtered.size()) glass.rowItem(row, glass.action("Next",null,() -> {page++; render();}),35,1);
-                    }
+                        if (filtered.isEmpty()) message("No emoji found");
+                        if (currentPage > 0 || end < filtered.size()) {
+                            var row = line();
+                            if (currentPage > 0) glass.rowItem(row, glass.action("Previous",null,() -> {page--; render();}),35,1);
+                            if (end < filtered.size()) glass.rowItem(row, glass.action("Next",null,() -> {page++; render();}),35,1);
+                        }
+                    });
                 });
             } catch (java.io.IOException exception) {
                 ime.post(() -> { if (request == version) error("Emoji data unavailable"); });
@@ -306,9 +345,9 @@ final class ToolsPanel extends LinearLayout {
     }
 
     private void media(int request) {
-        tab("Favourites", () -> selectMedia(true, false));
-        tab("GIFs", () -> selectMedia(false, false));
-        tab("Stickers", () -> selectMedia(false, true));
+        mediaTab("GIFs", !favourites && !stickers, () -> selectMedia(false, false));
+        mediaTab("Stickers", !favourites && stickers, () -> selectMedia(false, true));
+        mediaTab("Favourites", favourites, () -> selectMedia(true, false));
         tab("Import", () -> ime.launch(MediaImportActivity.class));
         if (favourites) {
             var all = ime.media.favourites();
@@ -325,8 +364,7 @@ final class ToolsPanel extends LinearLayout {
                     var remote = ime.media.restore(saved);
                     ime.post(() -> {
                         if (request != version) return;
-                        results.removeAllViews();
-                        showMedia(saved, List.of(), remote);
+                        replaceResults(() -> showMedia(saved, List.of(), remote));
                     });
                 } catch (Exception ignored) {
                     ime.post(() -> { if (request == version) message("Online favourites are unavailable."); });
@@ -338,15 +376,23 @@ final class ToolsPanel extends LinearLayout {
         }
     }
 
+    private void mediaTab(String label, boolean selected, Runnable action) {
+        var item = tab(label, action);
+        item.setSelected(selected);
+        glass.settingsControl(item, selected);
+    }
+
     private void selectMedia(boolean saved, boolean stickersOnly) {
-        favourites = saved;
-        page = 0;
-        stickers = stickersOnly;
-        searching = !saved;
-        query.setLength(0);
-        ime.drawHeader();
-        ime.refreshGrid();
-        render();
+        if (favourites == saved && stickers == stickersOnly) return;
+        ime.transitionPanel(() -> {
+            favourites = saved;
+            page = 0;
+            stickers = stickersOnly;
+            searching = false;
+            query.setLength(0);
+            submittedQuery = "";
+            render();
+        });
     }
 
     private void showMedia(List<MediaShelf.Favourite> saved, List<MediaShelf.Remote> remote,
@@ -463,12 +509,13 @@ final class ToolsPanel extends LinearLayout {
         });
     }
 
-    private void tab(String label, Runnable action) {
+    private KeyButton tab(String label, Runnable action) {
         var item = glass.action(label, null, action);
         item.setPadding(glass.dp(12), 0, glass.dp(12), 0);
         var params = new LayoutParams(-2, glass.dp(40));
         params.setMargins(glass.dp(2),glass.dp(2),glass.dp(2),glass.dp(2));
         tabs.addView(item, params);
+        return item;
     }
 
     private LinearLayout line() {
@@ -490,8 +537,7 @@ final class ToolsPanel extends LinearLayout {
     }
 
     private void error(String status) {
-        results.removeAllViews();
-        message(status);
+        replaceResults(() -> message(status));
     }
 
     private void message(String label) {
