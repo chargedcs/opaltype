@@ -119,7 +119,7 @@ final class KeyGrid extends LinearLayout {
         glass.font(space, 570, 14);
         updateLanguage();
         setupSpacebar(space);
-        utility(bottom, search ? "↵" : ime.enterLabel(), search ? "Submit search" : "Enter",
+        utility(bottom, ime.enterLabel(), search ? "Submit search" : "Enter",
                 height, flank, ime::enter);
         if (landscape) {
             if (!ime.privateInput()) landscapeControls(bottom);
