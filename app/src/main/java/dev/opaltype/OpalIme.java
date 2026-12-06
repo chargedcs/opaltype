@@ -76,7 +76,6 @@ public final class OpalIme extends InputMethodService {
     private final ArrayDeque<String> recentClips = new ArrayDeque<>();
     private final StringBuilder composing = new StringBuilder();
     private final BreakIterator clusters = BreakIterator.getCharacterInstance(Locale.ROOT);
-    private final ClipboardManager.OnPrimaryClipChangedListener clipboardListener = this::readClipboard;
     SharedPreferences prefs;
     KeyboardData data;
     MediaShelf media;
@@ -117,6 +116,7 @@ public final class OpalIme extends InputMethodService {
         catch (IllegalArgumentException ignored) { language = Language.EN; }
         clipboard = getSystemService(ClipboardManager.class);
         clipboard.addPrimaryClipChangedListener(clipboardListener);
+        prefs.registerOnSharedPreferenceChangeListener(clipboardPreferenceListener);
         languageWorker.execute(() -> {
             try {
                 Lexicon model = data.lexicon("en");
@@ -195,6 +195,7 @@ public final class OpalIme extends InputMethodService {
     @Override public void onStartInput(EditorInfo info, boolean restarting) {
         super.onStartInput(info, restarting);
         session++;
+        if (privateEditor && editor != null && prefs.getBoolean("clipboard", false)) ignoreCurrentClipboard();
         clearPanelMotion();
         editor = info;
         if (languagePopup != null) languagePopup.dismiss();
@@ -205,6 +206,7 @@ public final class OpalIme extends InputMethodService {
                      variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)) ||
                 (type == InputType.TYPE_CLASS_NUMBER && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD);
         privateEditor = sensitive || (info.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0;
+        if (privateEditor) dismissClipboardOffer();
         simpleField = info.inputType == InputType.TYPE_NULL || type != InputType.TYPE_CLASS_TEXT ||
                 (variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
                  variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS ||
@@ -255,6 +257,7 @@ public final class OpalIme extends InputMethodService {
     }
 
     @Override public void onFinishInput() {
+        if (privateEditor && editor != null && prefs.getBoolean("clipboard", false)) ignoreCurrentClipboard();
         session++;
         clearComposition();
         stopSpeech();
@@ -266,6 +269,7 @@ public final class OpalIme extends InputMethodService {
         clearPanelMotion();
         if (languagePopup != null) languagePopup.dismiss();
         stopSpeech();
+        prefs.unregisterOnSharedPreferenceChangeListener(clipboardPreferenceListener);
         clipboard.removePrimaryClipChangedListener(clipboardListener);
         if (windowManager != null) windowManager.removeCrossWindowBlurEnabledListener(blurListener);
         main.removeCallbacksAndMessages(null);
@@ -955,48 +959,78 @@ public final class OpalIme extends InputMethodService {
 
     void clearClips() {
         recentClips.clear();
-        skippedClip = currentClip();
+        ignoreCurrentClipboard();
+        dismissClipboardOffer();
+    }
+
+    private final ClipboardManager.OnPrimaryClipChangedListener clipboardListener = () -> {
+        if (readClipboard() && panel != null) panel.refreshClipboard();
+    };
+    private final SharedPreferences.OnSharedPreferenceChangeListener clipboardPreferenceListener = (store, key) -> {
+        if ("clipboard".equals(key) && !store.getBoolean(key, false)) clearClips();
+    };
+    private String clipboardOffer;
+    private long handledClipTimestamp, clipboardTime;
+    private final Runnable expireClipboardOffer = this::dismissClipboardOffer;
+
+    private void ignoreCurrentClipboard() {
+        var description = clipboard.getPrimaryClipDescription();
+        if (description != null) handledClipTimestamp = description.getTimestamp();
+    }
+
+    private void dismissClipboardOffer() {
+        main.removeCallbacks(expireClipboardOffer);
+        if (clipboardOffer == null) return;
         clipboardOffer = null;
         renderCandidates();
     }
-
-    private String skippedClip, clipboardOffer;
-    private long clipboardTime;
-    private final Runnable expireClipboardOffer = this::renderCandidates;
 
     private boolean offerPaste() {
         return clipboardOffer != null && composing.length() == 0 && !privateEditor && !simpleField &&
                 prefs.getBoolean("clipboard", false) && SystemClock.uptimeMillis() - clipboardTime < 60_000;
     }
-    private String currentClip() {
-        var desc = clipboard.getPrimaryClipDescription();
-        if (desc == null || !desc.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN)) return null;
-        var extras = desc.getExtras();
-        if (extras != null && extras.getBoolean("android.content.extra.IS_SENSITIVE")) return null;
-        var clip = clipboard.getPrimaryClip();
-        if (clip == null || clip.getItemCount() == 0 ||
-                !clip.getDescription().hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN)) return null;
-        var activeExtras = clip.getDescription().getExtras();
-        if (activeExtras != null && activeExtras.getBoolean("android.content.extra.IS_SENSITIVE")) return null;
-        var text = clip.getItemAt(0).getText();
-        return TextUtils.isEmpty(text) || text.length() > 4096 ? null : text.toString();
+
+    private static boolean plainPublicClip(ClipDescription description) {
+        var extras = description.getExtras();
+        return description.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) &&
+                (extras == null || !extras.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE));
     }
 
-    private void readClipboard() {
-        if (privateEditor || !isInputViewShown() || !prefs.getBoolean("clipboard", false)) return;
-        String value = currentClip();
-        if (value == null || value.equals(skippedClip)) return;
-        skippedClip = null;
-        if (!value.equals(recentClips.peekFirst())) {
-            clipboardOffer = value;
-            clipboardTime = SystemClock.uptimeMillis();
-            main.removeCallbacks(expireClipboardOffer);
-            main.postDelayed(expireClipboardOffer, 60_050);
-            renderCandidates();
+    private boolean readClipboard() {
+        if (editor == null || !isInputViewShown() || !prefs.getBoolean("clipboard", false)) return false;
+        var description = clipboard.getPrimaryClipDescription();
+        if (description == null) {
+            dismissClipboardOffer();
+            return false;
         }
+        long timestamp = description.getTimestamp();
+        if (timestamp == handledClipTimestamp) return false;
+        if (privateEditor || !plainPublicClip(description)) {
+            handledClipTimestamp = timestamp;
+            dismissClipboardOffer();
+            return false;
+        }
+        var clip = clipboard.getPrimaryClip();
+        if (clip == null || clip.getDescription().getTimestamp() != timestamp) return false;
+
+        handledClipTimestamp = timestamp;
+        var text = plainPublicClip(clip.getDescription()) && clip.getItemCount() > 0
+                ? clip.getItemAt(0).getText() : null;
+        if (TextUtils.isEmpty(text) || text.length() > 4096) {
+            dismissClipboardOffer();
+            return false;
+        }
+        String value = text.toString();
         recentClips.remove(value);
         recentClips.addFirst(value);
         while (recentClips.size() > 20) recentClips.removeLast();
+
+        clipboardOffer = value;
+        clipboardTime = SystemClock.uptimeMillis();
+        main.removeCallbacks(expireClipboardOffer);
+        main.postDelayed(expireClipboardOffer, 60_050);
+        renderCandidates();
+        return true;
     }
 
     void launch(Class<?> activity) {

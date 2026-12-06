@@ -340,6 +340,10 @@ final class ToolsPanel extends LinearLayout {
         ime.insertFromPanel(symbol);
     }
 
+    void refreshClipboard() {
+        if (mode == Mode.CLIPBOARD) ime.transitionResults(this::render);
+    }
+
     private void clipboard() {
         var clips = ime.clips();
         if (!ime.prefs.getBoolean("clipboard",false)) {
