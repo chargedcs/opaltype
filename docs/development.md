@@ -67,9 +67,14 @@ The final build and lint passed for debug and release. An Android keyboard check
 
 ## Signing and releases
 
-Build updates with a stable Android signing key stored outside the repository. Configure a release signing profile locally in Android Studio, or align and sign the unsigned release with Android SDK Build Tools. Publication and production credentials are managed separately from source control.
+Keep the release signing key outside the repository and use the same key for updates. Increment `versionCode` for each release and commit the version and source before packaging.
+
+Set `ANDROID_HOME` to an SDK with Android 36 and Build Tools 36.0.0 installed. Run the release helper from a Unix shell with JDK 17 or later. The helper builds the latest commit in a temporary directory and prompts for the keystore password after the engine tests and release lint pass.
 
 ```sh
-./gradlew :app:assembleRelease :app:lintRelease
-apksigner verify --verbose opaltype-signed.apk
+scripts/package-release.sh /path/to/opaltype-release.p12 opaltype
 ```
+
+The versioned directory under `build/releases/` contains the aligned and verified APK, the source archive for the same commit, and `SHA256SUMS`. Publish all three files together so the original dictionary sources accompany the APK. The helper prints the APK signing certificate fingerprint and writes checksums for both artifacts.
+
+From the release directory, run `sha256sum -c SHA256SUMS` or `shasum -a 256 -c SHA256SUMS`. Install the signed APK in a disposable Android profile and test upgrading from the previous APK signed with the same key. Switching from a debug preview with a different key requires a fresh installation.

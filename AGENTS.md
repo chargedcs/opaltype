@@ -6,3 +6,4 @@
 - Test text, password and rich-content editors with the real IME. Use fictional input in committed captures.
 - Original work uses the Unlicense. Preserve each upstream data and code licence.
 - Keep the setup app and IME neutral in Light and Dark. Preserve clear card edges. Use the iOS captures and Glissend glass references in `docs/design.md` for visual checks. Check gesture navigation in portrait and landscape for changes to keyboard geometry.
+- Package the committed tree with `scripts/package-release.sh KEYSTORE KEY_ALIAS`. Keep signing keys outside the repository and publish the source archive with the matching APK.
