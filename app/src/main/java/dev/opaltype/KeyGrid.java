@@ -5,11 +5,11 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Rect;
-import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.TextView;
@@ -30,7 +30,7 @@ final class KeyGrid extends LinearLayout {
     private final StringBuilder trace = new StringBuilder();
     private float downX, downY;
     private boolean beganOnLetter, gliding, candidateSearch;
-    private int rowMargin = 3;
+    private boolean landscape;
     private final int slop;
     private static final Map<String, String> ACCENTS = Map.ofEntries(
             Map.entry("a","à â ä æ á ã å"), Map.entry("c","ç ć č"), Map.entry("e","é è ê ë ē"),
@@ -57,10 +57,9 @@ final class KeyGrid extends LinearLayout {
         letters.clear();
         removeAllViews();
         candidateSearch = search;
-        boolean shortHeight = getResources().getConfiguration().orientation ==
+        landscape = getResources().getConfiguration().orientation ==
                 android.content.res.Configuration.ORIENTATION_LANDSCAPE;
-        int height = shortHeight ? 31 : search ? 36 : 44;
-        rowMargin = shortHeight || search ? 3 : 4;
+        int height = landscape ? 33 : 44;
         if (kind != android.text.InputType.TYPE_CLASS_TEXT && kind != 0 && !search) {
             String extra = switch (kind) {
                 case android.text.InputType.TYPE_CLASS_PHONE -> "*0#+";
@@ -84,7 +83,7 @@ final class KeyGrid extends LinearLayout {
             var shift = glass.action("", "Shift", ime::shift);
             shift.setTag("shift");
             glass.styleKey(shift, false, false);
-            glass.rowItem(third, shift, height, 1.3f, rowMargin);
+            glass.rowItem(third, shift, height, 1.3f, 4);
             "zxcvbnm".chars().forEach(cp -> ordinary(third, Character.toString(cp), height, 1));
             utility(third, "⌫", "Delete", height, 1.3f, ime::delete);
         } else {
@@ -102,22 +101,27 @@ final class KeyGrid extends LinearLayout {
         var bottom = row(side, 0);
         utility(bottom, symbols == 0 ? "123" : "ABC", "Letters and symbols", height, 1.8f, ime::numbers);
         var space = utility(bottom, search ? "space" : "", "Space", height, 4.75f, ime::space);
-        if (!search) setupTrackpad(space);
-        utility(bottom, search ? "Search" : ime.enterLabel(), "Enter", height, 1.8f, ime::enter);
         if (!search) {
-            var controls = row(side,5);
-            if (!ime.privateInput()) {
+            space.setTag("spacebar");
+            space.setGravity(Gravity.END | Gravity.BOTTOM);
+            space.setPaddingRelative(glass.dp(9), 0, glass.dp(9), glass.dp(4));
+            space.setIncludeFontPadding(false);
+            space.setTextSize(10);
+            space.setTextColor(glass.dark ? 0xffb3b3b3 : 0xff6d6d6d);
+            glass.font(space, 570, 14);
+            updateLanguage();
+            setupSpacebar(space);
+        }
+        utility(bottom, search ? "Search" : ime.enterLabel(), "Enter", height, 1.8f, ime::enter);
+        if (landscape) {
+            if (!search && !ime.privateInput()) landscapeControls(bottom);
+        } else {
+            var controls = row(side, 5);
+            controls.setMinimumHeight(glass.dp(33) + 2 * glass.dp(3));
+            if (!search && !ime.privateInput()) {
                 glass.rowItem(controls, glass.icon(R.drawable.keyboard_emoji, "Emoji", ime::openEmoji), 33, 1);
-            }
-            var globe = glass.action(ime.spaceLabel(), "Keyboard language", ime::cycleLanguage);
-            globe.setTag("language");
-            globe.setBackground(null);
-            globe.setOnLongClickListener(view -> { ime.languageMenu(view); return true; });
-            glass.rowItem(controls, globe, 33, 4.2f);
-            if (!ime.privateInput()) {
-                boolean listening = ime.isDictating();
-                glass.rowItem(controls, glass.icon(listening ? R.drawable.keyboard_stop : R.drawable.keyboard_mic,
-                        listening ? "Stop dictation" : "Dictation", ime::toggleSpeech), 33, 1);
+                glass.rowItem(controls, new View(getContext()), 33, 4.2f);
+                glass.rowItem(controls, microphone(), 33, 1);
             }
         }
         updateShift();
@@ -127,16 +131,38 @@ final class KeyGrid extends LinearLayout {
         var row = new LinearLayout(getContext());
         row.setGravity(Gravity.CENTER);
         int outer = side == 0 ? 0 : glass.dp(51);
-        row.setPadding(glass.dp(padding) + (side > 0 ? outer : 0), 0,
-                glass.dp(padding) + (side < 0 ? outer : 0), 0);
+        int inset = glass.dp(padding) + (landscape ? ime.landscapeInset() : 0);
+        row.setPadding(inset + (side > 0 ? outer : 0), 0, inset + (side < 0 ? outer : 0), 0);
         addView(row, new LayoutParams(-1, -2));
         return row;
     }
 
+    private View microphone() {
+        boolean listening = ime.isDictating();
+        return glass.icon(listening ? R.drawable.keyboard_stop : R.drawable.keyboard_mic,
+                listening ? "Stop dictation" : "Dictation", ime::toggleSpeech);
+    }
+
+    private void landscapeControls(LinearLayout bottom) {
+        removeView(bottom);
+        var holder = new FrameLayout(getContext());
+        holder.addView(bottom, new FrameLayout.LayoutParams(-1, -2));
+        int size = Math.min(glass.dp(38), ime.landscapeInset());
+        int gutter = (ime.landscapeInset() - size) / 2;
+        var left = new FrameLayout.LayoutParams(size, glass.dp(41), Gravity.LEFT | Gravity.CENTER_VERTICAL);
+        var right = new FrameLayout.LayoutParams(size, glass.dp(41), Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        left.leftMargin = gutter;
+        right.rightMargin = gutter;
+        holder.addView(glass.icon(R.drawable.keyboard_emoji, "Emoji", ime::openEmoji), left);
+        holder.addView(microphone(), right);
+        addView(holder, new LayoutParams(-1, -2));
+    }
+
     private void ordinary(LinearLayout row, String token, int height, float weight) {
         var key = glass.action(token, null, () -> ime.character(token));
-        key.setTextSize(23);
-        glass.font(key, 465, 23);
+        int size = landscape ? 17 : 23;
+        key.setTextSize(size);
+        glass.font(key, 465, size);
         key.setLetterSpacing(-0.025f);
         key.setTag(token);
         glass.styleKey(key, false, false);
@@ -155,7 +181,7 @@ final class KeyGrid extends LinearLayout {
                 return true;
             });
         }
-        glass.rowItem(row, key, height, weight, rowMargin);
+        glass.rowItem(row, key, height, weight, 4);
     }
 
     private KeyButton utility(LinearLayout row, String label, String description,
@@ -193,13 +219,15 @@ final class KeyGrid extends LinearLayout {
                 }
             });
         }
-        glass.rowItem(row, key, height, weight, rowMargin);
+        glass.rowItem(row, key, height, weight, 4);
         return key;
     }
 
     void updateLanguage() {
-        var language = findViewWithTag("language");
-        if (language instanceof TextView label) label.setText(ime.spaceLabel());
+        if (findViewWithTag("spacebar") instanceof TextView space) {
+            space.setText(ime.languageLabel());
+            space.setContentDescription("Space, " + ime.spaceLabel() + " keyboard");
+        }
     }
 
     void updateShift() {
@@ -218,11 +246,20 @@ final class KeyGrid extends LinearLayout {
         }
     }
 
-    private void setupTrackpad(KeyButton space) {
+    private void setupSpacebar(KeyButton space) {
+        space.setOnLongClickListener(view -> {
+            ime.languageMenu(view);
+            return true;
+        });
         space.setOnTouchListener(new OnTouchListener() {
             float x, y;
-            long started;
             boolean tracking, selecting;
+            final Runnable hold = () -> {
+                if (!space.isAttachedToWindow() || !space.isPressed()) return;
+                space.setPressed(false);
+                space.performLongClick();
+            };
+
             @Override public boolean onTouch(View view, MotionEvent event) {
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN -> {
@@ -230,27 +267,37 @@ final class KeyGrid extends LinearLayout {
                         y = event.getY();
                         tracking = false;
                         selecting = false;
-                        started = SystemClock.uptimeMillis();
                         view.setPressed(true);
+                        view.postDelayed(hold, ViewConfiguration.getLongPressTimeout());
                     }
-                    case MotionEvent.ACTION_POINTER_DOWN -> selecting = true;
+                    case MotionEvent.ACTION_POINTER_DOWN -> {
+                        if (!view.isPressed()) return true;
+                        selecting = true;
+                        tracking = true;
+                        view.removeCallbacks(hold);
+                    }
                     case MotionEvent.ACTION_MOVE -> {
+                        if (!view.isPressed()) return true;
                         float dx = event.getX() - x, dy = event.getY() - y;
-                        if (!tracking && (Math.abs(dx) >= glass.dp(10) ||
-                                SystemClock.uptimeMillis() - started >= 320)) tracking = true;
-                        int step = (int) (dx / glass.dp(9));
-                        if (tracking && step != 0) {
-                            ime.moveCursor(step, selecting);
+                        int horizontal = (int) (dx / glass.dp(9));
+                        boolean vertical = Math.abs(dy) >= glass.dp(23);
+                        if (horizontal == 0 && !vertical) return true;
+                        tracking = true;
+                        view.removeCallbacks(hold);
+                        if (horizontal != 0) {
+                            ime.moveCursor(horizontal, selecting);
                             x = event.getX();
                         }
-                        if (tracking && Math.abs(dy) >= glass.dp(23)) {
+                        if (vertical) {
                             ime.moveCursorLine(dy > 0, selecting);
                             y = event.getY();
                         }
                     }
                     case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        boolean tap = view.isPressed() && !tracking && event.getActionMasked() == MotionEvent.ACTION_UP;
+                        view.removeCallbacks(hold);
                         view.setPressed(false);
-                        if (!tracking && event.getActionMasked() == MotionEvent.ACTION_UP) view.performClick();
+                        if (tap) view.performClick();
                     }
                     default -> { }
                 }

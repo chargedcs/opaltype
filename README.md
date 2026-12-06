@@ -19,8 +19,8 @@
 </p>
 
 <p align="center">
-  <img src="docs/media/keyboard-light.png" width="43%" alt="Opaltype in Light with the keyboard open and the outlined Shift key">
-  <img src="docs/media/keyboard-dark.png" width="43%" alt="Opaltype in Dark with the keyboard open and Shift active">
+  <img src="docs/media/keyboard-light.png" width="43%" alt="Opaltype in Light with the EN badge on the spacebar and the Android gesture bar">
+  <img src="docs/media/keyboard-dark.png" width="43%" alt="Opaltype in Dark with the EN badge on the spacebar and the Android gesture bar">
 </p>
 
 <p align="center"><sub>Captured on an Android 37 emulator with fictional input.</sub></p>
@@ -29,7 +29,7 @@
 
 - **Appearance.** Follow the system or pick Light or Dark. The setup screen refracts its own backdrop around the cards.
 - **Typing.** Tap or glide, use long-press accents and symbols, and move the cursor by sliding across the spacebar. Includes optional haptics, clicks, autocorrection, local shortcuts, one-handed positioning, and light/dark themes.
-- **Canadian English and French.** Local suggestions use Canadian English spellings and French vocabulary with a Canadian overlay. Use the language key for explicit switching.
+- **Canadian English and French.** Local suggestions use Canadian English spellings and French vocabulary with a Canadian overlay. Hold the spacebar to switch between languages.
 - **Phonetic Bangla.** Type `porikkha` to compose `পরীক্ষা`, or glide in Bangla mode. Tap an alternative spelling or press space to accept the first candidate.
 - **Dictionary.** Look up a word in English or French and tap a translation to insert it. FreeDict data ships with the app for offline use.
 - **Emoji and clipboard.** Search Unicode emoji or browse categories and recent picks. Optional clipboard history keeps up to 20 snippets in memory and skips clips marked sensitive.
@@ -39,7 +39,7 @@
 ## Use the keyboard
 
 1. Install the app on Android 13 or later. Open Opaltype and tap **Enable** and turn on Opaltype in Android settings. Return to Opaltype, tap **Choose keyboard**, and select **Opaltype**.
-2. Tap the language name below the spacebar to switch languages. Hold the language key for the language menu, one-handed layouts, and settings.
+2. Hold the spacebar to open the language picker, choose a one-handed layout, or open keyboard settings. The corner of the spacebar shows the active language. Drag across the spacebar to move the cursor.
 3. Tap **◇** above the keys for Emoji, GIF, Clipboard, or Dictionary. In Dictionary, choose the direction, type a single word, and tap its translation.
 4. Open **◇ → GIF → GIFs** or **Stickers**, type a search, and tap **Search**. Star a result to add it to Favourites. A messaging app must advertise compatible rich-content MIME types to receive an image directly.
 

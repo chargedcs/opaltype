@@ -7,6 +7,7 @@ import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.graphics.drawable.GradientDrawable;
 import android.icu.text.BreakIterator;
 import android.inputmethodservice.InputMethodService;
 import android.os.Bundle;
@@ -18,6 +19,7 @@ import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.text.InputType;
 import android.text.TextUtils;
+import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
 import android.view.View;
@@ -28,7 +30,8 @@ import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputContentInfo;
 import android.view.inputmethod.InputMethodSubtype;
 import android.widget.LinearLayout;
-import android.widget.PopupMenu;
+import android.widget.PopupWindow;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import dev.opaltype.engine.Bangla;
@@ -95,6 +98,7 @@ public final class OpalIme extends InputMethodService {
     private TextView[] candidateViews;
     private Runnable pendingSuggestions;
     private WindowManager windowManager;
+    private PopupWindow languagePopup;
     private final java.util.function.Consumer<Boolean> blurListener = this::applyGlass;
 
     @Override public void onCreate() {
@@ -156,8 +160,11 @@ public final class OpalIme extends InputMethodService {
 
     private void reserveNavigationBar(WindowInsets insets) {
         var nav = insets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars());
+        boolean landscape = getResources().getConfiguration().orientation ==
+                android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        int footer = landscape ? nav.bottom : Math.max(nav.bottom, glass.dp(48));
         root.setPadding(glass.dp(6) + nav.left, glass.dp(4),
-                glass.dp(6) + nav.right, glass.dp(2) + nav.bottom);
+                glass.dp(6) + nav.right, glass.dp(2) + footer);
     }
 
     private void applyGlass(boolean enabled) {
@@ -181,6 +188,7 @@ public final class OpalIme extends InputMethodService {
         super.onStartInput(info, restarting);
         session++;
         editor = info;
+        if (languagePopup != null) languagePopup.dismiss();
         int variation = info.inputType & InputType.TYPE_MASK_VARIATION;
         int type = info.inputType & InputType.TYPE_MASK_CLASS;
         sensitive = (type == InputType.TYPE_CLASS_TEXT && (variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
@@ -223,6 +231,7 @@ public final class OpalIme extends InputMethodService {
     }
 
     @Override public void onFinishInputView(boolean finishingInput) {
+        if (languagePopup != null) languagePopup.dismiss();
         stopSpeech();
         if (panel != null && panel.isOpen()) {
             panel.reset();
@@ -242,6 +251,7 @@ public final class OpalIme extends InputMethodService {
     }
 
     @Override public void onDestroy() {
+        if (languagePopup != null) languagePopup.dismiss();
         stopSpeech();
         clipboard.removePrimaryClipChangedListener(clipboardListener);
         if (windowManager != null) windowManager.removeCrossWindowBlurEnabledListener(blurListener);
@@ -252,8 +262,16 @@ public final class OpalIme extends InputMethodService {
         super.onDestroy();
     }
 
+    int landscapeInset() {
+        return Math.round(getResources().getDisplayMetrics().widthPixels * .075f);
+    }
+
     void drawHeader() {
         if (header == null) return;
+        boolean landscape = getResources().getConfiguration().orientation ==
+                android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        int inset = landscape && !panel.isOpen() ? landscapeInset() : 0;
+        header.setPadding(inset, 0, inset, 0);
         header.removeAllViews();
         candidateViews = null;
         if (panel.isOpen()) {
@@ -343,30 +361,86 @@ public final class OpalIme extends InputMethodService {
         refreshGrid();
     }
 
-    void cycleLanguage() {
-        if (!panel.searching()) setLanguage(Language.values()[(language.ordinal()+1) % Language.values().length]);
-    }
+    void languageMenu(View anchor) {
+        if (panel.searching() || languagePopup != null) return;
+        var options = new LinearLayout(this);
+        options.setOrientation(LinearLayout.VERTICAL);
+        int padding = glass.dp(8);
+        options.setPadding(padding, padding, padding, padding);
+        var scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.addView(options);
+        int width = Math.min(glass.dp(260), root.getWidth() - glass.dp(24));
+        var popup = new PopupWindow(scroll, width, -2, true);
+        var face = new GradientDrawable();
+        face.setColor(glass.dark ? 0xfa262626 : 0xfaf9f9f9);
+        face.setCornerRadius(glass.dp(19));
+        face.setStroke(glass.dp(1), glass.dark ? 0xff515151 : 0xffd4d4d4);
+        popup.setBackgroundDrawable(face);
+        popup.setElevation(glass.dp(10));
+        popup.setInputMethodMode(PopupWindow.INPUT_METHOD_NOT_NEEDED);
+        popup.setOutsideTouchable(true);
+        popup.setOnDismissListener(() -> languagePopup = null);
 
-    void languageMenu(View view) {
-        var menu = new PopupMenu(this, view);
-        for (var lang : Language.values()) menu.getMenu().add(lang.title).setOnMenuItemClickListener(item -> {
-            setLanguage(lang);
-            return true;
-        });
+        var heading = glass.text("Keyboard language", 12);
+        heading.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        heading.setPaddingRelative(glass.dp(12), 0, 0, 0);
+        heading.setTextColor(glass.dim);
+        glass.font(heading, 600, 14);
+        heading.setAccessibilityHeading(true);
+        options.addView(heading, -1, glass.dp(29));
+        for (var lang : Language.values()) {
+            var choice = menuAction(options, popup, lang.title, lang == language, () -> setLanguage(lang));
+            if (lang == language) {
+                choice.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.menu_check, 0);
+                choice.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(glass.ink));
+            }
+        }
+
+        var layouts = new LinearLayout(this);
+        layouts.setPadding(0, glass.dp(4), 0, glass.dp(4));
+        options.addView(layouts, -1, -2);
         for (int value = -1; value <= 1; value++) {
             final int position = value;
-            menu.getMenu().add(value == -1 ? "Left hand" : value == 1 ? "Right hand" : "Full width")
-                    .setOnMenuItemClickListener(item -> { side = position; refreshGrid(); return true; });
+            var choice = glass.action(value < 0 ? "Left" : value > 0 ? "Right" : "Full",
+                    value < 0 ? "Left hand" : value > 0 ? "Right hand" : "Full width", () -> {
+                popup.dismiss();
+                side = position;
+                refreshGrid();
+            });
+            choice.setSelected(side == position);
+            glass.settingsControl(choice, side == position);
+            glass.rowItem(layouts, choice, 42, 1, 0);
         }
-        menu.getMenu().add("Android keyboard picker").setOnMenuItemClickListener(item -> {
-            getSystemService(android.view.inputmethod.InputMethodManager.class).showInputMethodPicker();
-            return true;
+        menuAction(options, popup, "Android keyboard picker", false, () ->
+                getSystemService(android.view.inputmethod.InputMethodManager.class).showInputMethodPicker());
+        menuAction(options, popup, "Opaltype settings", false, () -> launch(SetupActivity.class));
+        options.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        var bounds = new android.graphics.Rect();
+        anchor.getWindowVisibleDisplayFrame(bounds);
+        int[] origin = new int[2];
+        anchor.getLocationOnScreen(origin);
+        int gap = glass.dp(6);
+        int height = Math.min(options.getMeasuredHeight(), origin[1] - bounds.top - 2 * gap);
+        if (height <= 0) return;
+        popup.setHeight(height);
+        languagePopup = popup;
+        popup.showAsDropDown(anchor, (anchor.getWidth() - width) / 2, -anchor.getHeight() - height - gap);
+    }
+
+    private KeyButton menuAction(LinearLayout menu, PopupWindow popup, String label, boolean selected,
+                                 Runnable action) {
+        var button = glass.action(label, null, () -> {
+            popup.dismiss();
+            action.run();
         });
-        menu.getMenu().add("Opaltype settings").setOnMenuItemClickListener(item -> {
-            launch(SetupActivity.class);
-            return true;
-        });
-        menu.show();
+        button.setSelected(selected);
+        glass.settingsControl(button, selected);
+        button.setPaddingRelative(glass.dp(12), 0, glass.dp(12), 0);
+        button.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        menu.addView(button, -1, glass.dp(46));
+        return button;
     }
 
     private void setLanguage(Language value) {
