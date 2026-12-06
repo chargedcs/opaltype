@@ -8,7 +8,6 @@ import android.graphics.Typeface;
 import android.view.View;
 import android.widget.ImageButton;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.view.Gravity;
@@ -103,13 +102,13 @@ final class Glass {
         return 0xff000000 | level*0x010101;
     }
 
-    void floatingControl(View view) {
-        int[] fill = dark ? new int[]{0xff383838,0xff303030} : new int[]{0xffffffff,0xfff3f3f3};
-        var lens = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, fill);
-        lens.setCornerRadius(dp(24));
-        lens.setStroke(dp(0.6f), dark ? 0xff4c4c4c : 0xffdedede);
-        var touch = new RippleDrawable(ColorStateList.valueOf(dark ? 0x26ffffff : 0x16000000), lens, null);
-        view.setBackground(new InsetDrawable(touch, 0, dp(5), 0, dp(5)));
+    void settingsControl(View view, boolean filled) {
+        var face = new GradientDrawable();
+        face.setCornerRadius(dp(12));
+        face.setColor(dark ? 0xff303030 : 0xffffffff);
+        if (filled) face.setStroke(dp(0.65f), dark ? 0xff494949 : 0xffd5d5d5);
+        var feedback = ColorStateList.valueOf(dark ? 0x1affffff : 0x10000000);
+        view.setBackground(new RippleDrawable(feedback, filled ? face : null, filled ? null : face));
     }
 
     void textField(View view) {

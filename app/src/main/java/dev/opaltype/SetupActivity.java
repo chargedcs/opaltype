@@ -73,11 +73,11 @@ public final class SetupActivity extends Activity {
         setup.addView(activate, -1, -2);
         var enable = glass.action("Enable", "Enable Opaltype in Android settings",
                 () -> startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)));
-        enable.setBackground(null);
+        glass.settingsControl(enable, true);
         glass.rowItem(activate, enable, 48, 1);
         var choose = glass.action("Choose keyboard", null,
                 () -> getSystemService(InputMethodManager.class).showInputMethodPicker());
-        glass.floatingControl(choose);
+        glass.settingsControl(choose, true);
         choose.setPaddingRelative(glass.dp(12), 0, glass.dp(12), 0);
         choose.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.setup_chevron, 0);
         choose.setCompoundDrawableTintList(ColorStateList.valueOf(glass.dim));
@@ -103,9 +103,10 @@ public final class SetupActivity extends Activity {
                 prefs.edit().putString("appearance", name).apply();
                 recreate();
             });
-            choice.setSelected(name.equals(selected));
-            if (name.equals(selected)) glass.styleKey(choice, true, true);
-            else choice.setBackground(null);
+            boolean active = name.equals(selected);
+            choice.setSelected(active);
+            glass.settingsControl(choice, active);
+            glass.font(choice, active ? 570 : 500, 15);
             glass.rowItem(themes, choice, 42, 1);
         }
 
@@ -213,6 +214,7 @@ public final class SetupActivity extends Activity {
         var params = new LinearLayout.LayoutParams(-1, glass.dp(46));
         params.topMargin = glass.dp(7);
         var button = glass.action(label, null, action);
+        glass.settingsControl(button, true);
         parent.addView(button, params);
     }
 

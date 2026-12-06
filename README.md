@@ -19,8 +19,8 @@
 </p>
 
 <p align="center">
-  <img src="docs/media/keyboard-light.png" width="43%" alt="Opaltype in Light with the keyboard open and Shift active">
-  <img src="docs/media/keyboard-dark.png" width="43%" alt="Opaltype in Dark with the keyboard open and the outlined Shift key">
+  <img src="docs/media/keyboard-light.png" width="43%" alt="Opaltype in Light with the keyboard open and the outlined Shift key">
+  <img src="docs/media/keyboard-dark.png" width="43%" alt="Opaltype in Dark with the keyboard open and Shift active">
 </p>
 
 <p align="center"><sub>Captured on an Android 37 emulator with fictional input.</sub></p>
