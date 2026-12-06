@@ -130,7 +130,6 @@ final class ToolsPanel extends LinearLayout {
         if (mode != Mode.MEDIA) { render(); return; }
         String value = query.toString().strip();
         if (value.isEmpty()) return;
-        if (!ime.media.configured()) { error("Add a KLIPY API key in Opaltype settings."); return; }
         searching = false;
         ime.drawHeader();
         ime.refreshGrid();
@@ -150,7 +149,7 @@ final class ToolsPanel extends LinearLayout {
                     else showMedia(List.of(), found, Map.of());
                 });
             } catch (Exception failure) {
-                ime.post(() -> { if (request == version) error("KLIPY search failed. Check the API key and connection."); });
+                ime.post(() -> { if (request == version) error("Search failed. Check your connection and media settings."); });
             }
         });
     }
@@ -182,7 +181,7 @@ final class ToolsPanel extends LinearLayout {
     private void showQuery() {
         queryView.setVisibility(searching || (mode == Mode.MEDIA && !favourites) ? VISIBLE : GONE);
         queryView.setText(query.length() == 0 ? switch (mode) {
-            case MEDIA -> "Search KLIPY";
+            case MEDIA -> ime.media.configured() ? "Search KLIPY" : stickers ? "Search stickers" : "Search GIFs";
             case DICTIONARY -> "Type one word";
             default -> "Find an emoji";
         } : query.toString());
@@ -334,9 +333,8 @@ final class ToolsPanel extends LinearLayout {
                 }
             });
         } else {
-            message(ime.media.configured() ? "Search KLIPY to find " + (stickers ? "stickers." : "GIFs.") :
-                    "Set a KLIPY API key to search online.");
-            if (!ime.media.configured()) result("Opaltype settings", () -> ime.launch(SetupActivity.class));
+            if (ime.media.configured()) message("Search KLIPY to find " + (stickers ? "stickers." : "GIFs."));
+            else message("Try laugh, wave, or happy. " + ReactionCatalog.CREDIT);
         }
     }
 
@@ -354,7 +352,13 @@ final class ToolsPanel extends LinearLayout {
     private void showMedia(List<MediaShelf.Favourite> saved, List<MediaShelf.Remote> remote,
                            Map<String, MediaShelf.Remote> restored) {
         final int revision = version;
-        if (!remote.isEmpty() || !restored.isEmpty()) message("Powered by KLIPY");
+        if (remote.stream().anyMatch(item -> !ReactionCatalog.downloadable(item.id())) || !restored.isEmpty()) {
+            message("Powered by KLIPY");
+        }
+        if (remote.stream().anyMatch(item -> ReactionCatalog.downloadable(item.id())) ||
+                saved.stream().anyMatch(item -> ReactionCatalog.downloadable(item.id()))) {
+            message(ReactionCatalog.CREDIT);
+        }
         LinearLayout row = null;
         int idx = 0;
         for (var item : saved) {
@@ -389,7 +393,7 @@ final class ToolsPanel extends LinearLayout {
             if (saved != null && !saved.file().isEmpty()) {
                 version++;
                 results.removeAllViews();
-                message("Remove this imported image?");
+                message("Remove this saved image?");
                 result("Remove " + saved.title(), () -> { ime.media.remove(saved); render(); });
                 result("Cancel", this::render);
             } else if (saved != null) {
@@ -398,10 +402,25 @@ final class ToolsPanel extends LinearLayout {
             }
         });
         if (saved == null) star.setOnClickListener(view -> {
-            ime.media.toggle(remote);
-            boolean state = ime.media.favourite(remote);
-            star.setText(state ? "★" : "☆");
-            star.setContentDescription(state ? "Remove favourite" : "Add favourite");
+            star.setEnabled(false);
+            ime.mediaWorker.execute(() -> {
+                try {
+                    ime.media.toggle(remote);
+                    boolean state = ime.media.favourite(remote);
+                    ime.post(() -> {
+                        if (revision != version) return;
+                        star.setText(state ? "★" : "☆");
+                        star.setContentDescription(state ? "Remove favourite" : "Add favourite");
+                        star.setEnabled(true);
+                    });
+                } catch (java.io.IOException failure) {
+                    ime.post(() -> {
+                        if (revision != version) return;
+                        star.setEnabled(true);
+                        ime.toast("Could not save favourite. Check the connection and available space.");
+                    });
+                }
+            });
         });
         card.addView(star, -1, glass.dp(36));
         if ((saved == null || saved.file().isEmpty()) && remote == null) return;
@@ -437,6 +456,7 @@ final class ToolsPanel extends LinearLayout {
     }
 
     private void trackShare(MediaShelf.Remote remote) {
+        if (ReactionCatalog.downloadable(remote.id())) return;
         ime.mediaWorker.execute(() -> {
             try { ime.media.registerShare(remote); }
             catch (java.io.IOException ignored) { }

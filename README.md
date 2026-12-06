@@ -20,7 +20,7 @@
 
 <p align="center">
   <img src="docs/media/keyboard-light.png" width="43%" alt="Opaltype in Light with the keyboard open and Shift active">
-  <img src="docs/media/keyboard-dark.png" width="43%" alt="Opaltype in Dark after typing Canadian English, French and Bangla in the practice field">
+  <img src="docs/media/keyboard-dark.png" width="43%" alt="Opaltype in Dark with the keyboard open and the outlined Shift key">
 </p>
 
 <p align="center"><sub>Captured on an Android 37 emulator with fictional input.</sub></p>
@@ -33,15 +33,15 @@
 - **Phonetic Bangla.** Type `porikkha` to compose `পরীক্ষা`, or glide in Bangla mode. Tap an alternative spelling or press space to accept the first candidate.
 - **Dictionary.** Look up a word in English or French and tap a translation to insert it. FreeDict data ships with the app for offline use.
 - **Emoji and clipboard.** Search Unicode emoji or browse categories and recent picks. Optional clipboard history keeps up to 20 snippets in memory and skips clips marked sensitive.
-- **GIFs and stickers.** Imports appear immediately in Favourites and work offline. Search KLIPY with your own API key. The star adds online results to the same Favourites menu and reloads them by ID when you're connected.
+- **GIFs and stickers.** Search built-in Noto reactions in English or French with no API key. Imports and favourited Noto reactions work offline. Set a KLIPY key to search its wider catalogue. KLIPY favourites also appear locally and reload by ID when connected.
 - **Dictation.** Tap the mic to start on-device speech recognition. Availability and languages depend on your Android speech service and installed models.
 
 ## Use the keyboard
 
-1. Install the app on Android 13 or later. Open Opaltype and tap **Enable in Android settings**, then **Choose Opaltype**.
+1. Install the app on Android 13 or later. Open Opaltype and tap **Enable** and turn on Opaltype in Android settings. Return to Opaltype, tap **Choose keyboard**, and select **Opaltype**.
 2. Tap the language name below the spacebar to switch languages. Hold the language key for the language menu, one-handed layouts, and settings.
 3. Tap **◇** above the keys for Emoji, GIF, Clipboard, or Dictionary. In Dictionary, choose the direction, type a single word, and tap its translation.
-4. For online media, save a KLIPY API key in the setup app. Open **◇ → GIF → GIFs** or **Stickers**, type a search, and tap **Search** on the keyboard. A messaging app must advertise compatible rich-content MIME types to receive an image directly.
+4. Open **◇ → GIF → GIFs** or **Stickers**, type a search, and tap **Search**. Star a result to add it to Favourites. A messaging app must advertise compatible rich-content MIME types to receive an image directly.
 
 ## Performance
 

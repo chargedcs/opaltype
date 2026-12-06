@@ -48,6 +48,7 @@ final class MediaShelf {
     boolean configured() { return !prefs.getString("klipy", "").isBlank(); }
 
     List<Remote> search(String query, boolean sticker, boolean french) throws IOException, JSONException {
+        if (!configured()) return ReactionCatalog.search(context, query, sticker);
         var params = api("search").appendQueryParameter("q", query)
                 .appendQueryParameter("contentfilter", "high").appendQueryParameter("limit", "18")
                 .appendQueryParameter("country", "CA").appendQueryParameter("locale", french ? "fr_CA" : "en_CA")
@@ -71,6 +72,11 @@ final class MediaShelf {
     }
 
     Uri resolveMedia(String id, String extension) throws IOException {
+        if (ReactionCatalog.downloadable(id)) {
+            Uri asset = ReactionCatalog.download(id, extension);
+            if (asset == null) throw new IOException("Reaction format unavailable");
+            return asset;
+        }
         if (!configured()) throw new IOException("KLIPY is not configured");
         try {
             var matches = restore(List.of(new Favourite(id, "", "")));
@@ -84,6 +90,7 @@ final class MediaShelf {
     }
 
     void registerShare(Remote item) throws IOException {
+        if (ReactionCatalog.downloadable(item.id())) return;
         HttpURLConnection connection = connect(api("registershare").appendQueryParameter("id", item.id()).build());
         try {
             int code = connection.getResponseCode();
@@ -118,12 +125,30 @@ final class MediaShelf {
         return favourites().stream().anyMatch(favourite -> favourite.id().equals(item.id()));
     }
 
-    void toggle(Remote remote) {
+    void toggle(Remote remote) throws IOException {
         synchronized (LOCK) {
             var list = favourites();
-            boolean existed = list.removeIf(item -> item.file().isEmpty() && item.id().equals(remote.id()));
-            if (!existed) list.add(0, new Favourite(remote.id(), remote.title(), ""));
-            if (list.size() <= 120) save(list);
+            for (var favourite : list) {
+                if (favourite.id().equals(remote.id())) {
+                    remove(favourite);
+                    return;
+                }
+            }
+            if (list.size() >= 120) throw new IOException("Favourites is full");
+            if (!ReactionCatalog.downloadable(remote.id())) {
+                list.add(0, new Favourite(remote.id(), remote.title(), ""));
+                save(list);
+                return;
+            }
+        }
+        String format = remote.id().endsWith("_gif") ? "gif" : "webp";
+        Uri asset = ReactionCatalog.download(remote.id(), format);
+        if (asset == null || !validMediaUrl(asset)) throw new IOException("Reaction unavailable");
+        var connection = connect(asset);
+        try (var input = connection.getInputStream()) {
+            storeImage(input, remote.id(), remote.title());
+        } finally {
+            connection.disconnect();
         }
     }
 
@@ -137,13 +162,28 @@ final class MediaShelf {
     }
 
     Favourite importFile(Uri source) throws IOException {
+        String name = "";
+        try (var cursor = context.getContentResolver().query(source,
+                new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) {
+                String supplied = cursor.getString(0).replaceAll("[\\p{Cntrl}]", "").strip();
+                name = supplied.substring(0, Math.min(90, supplied.length()));
+            }
+        }
+        try (var input = context.getContentResolver().openInputStream(source)) {
+            if (input == null) throw new IOException("Could not read the selected image");
+            return storeImage(input, UUID.randomUUID().toString(), name);
+        }
+    }
+
+    private Favourite storeImage(InputStream input, String id, String title) throws IOException {
         File folder = files(context);
-        if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("Could not create favourites");
+        if (!folder.isDirectory() && !folder.mkdirs() && !folder.isDirectory()) {
+            throw new IOException("Could not create favourites");
+        }
         File temp = File.createTempFile("import-", ".tmp", folder);
         try {
-            try (var input = context.getContentResolver().openInputStream(source);
-                 var output = new FileOutputStream(temp)) {
-                if (input == null) throw new IOException("Could not read the selected image");
+            try (var output = new FileOutputStream(temp)) {
                 transfer(input, output, MAX_BYTES);
             }
             var bounds = new BitmapFactory.Options();
@@ -156,23 +196,21 @@ final class MediaShelf {
                 case "image/jpeg" -> "jpg";
                 default -> throw new IOException("Choose a GIF, WebP, PNG or JPEG image");
             };
+            if (ReactionCatalog.downloadable(id) && !id.endsWith("_" + ext)) {
+                throw new IOException("Reaction did not match the selected format");
+            }
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0 ||
                     bounds.outWidth > 4096 || bounds.outHeight > 4096) {
                 throw new IOException("Images must be at most 4096 × 4096 pixels");
             }
-            var id = UUID.randomUUID().toString();
-            String file = id + "." + ext;
-            String name = "Imported " + ext.toUpperCase(java.util.Locale.ROOT);
-            try (var cursor = context.getContentResolver().query(source,
-                    new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
-                if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) {
-                    String supplied = cursor.getString(0).replaceAll("[\\p{Cntrl}]", "").strip();
-                    if (!supplied.isEmpty()) name = supplied.substring(0, Math.min(90, supplied.length()));
-                }
-            }
+            String file = UUID.randomUUID() + "." + ext;
+            String name = title.isEmpty() ? "Imported " + ext.toUpperCase(java.util.Locale.ROOT) : title;
             synchronized (LOCK) {
                 var list = favourites();
-                if (list.size() >= 120) throw new IOException("Remove a favourite before importing another");
+                for (var favourite : list) {
+                    if (favourite.id().equals(id)) return favourite;
+                }
+                if (list.size() >= 120) throw new IOException("Remove a favourite before saving another");
                 if (!temp.renameTo(new File(folder, file))) throw new IOException("Could not save image");
                 var result = new Favourite(id, name, file);
                 list.add(0, result);
@@ -197,7 +235,8 @@ final class MediaShelf {
     }
 
     Attachment attachment(Favourite local) {
-        return new Attachment(MediaProvider.local(local.file()), null, local.title(), mime(local.file()));
+        return new Attachment(MediaProvider.local(local.file()), ReactionCatalog.sourceLink(local.id()),
+                attributedTitle(local.id(), local.title()), mime(local.file()));
     }
 
     Attachment attachment(Remote remote, java.util.function.Predicate<String> supported) {
@@ -205,10 +244,14 @@ final class MediaShelf {
             var media = remote.formats().get(ext);
             if (media != null && supported.test(TYPES.get(ext))) {
                 return new Attachment(MediaProvider.remote(remote.id(), media, ext),
-                        remote.link(), remote.title(), TYPES.get(ext));
+                        remote.link(), attributedTitle(remote.id(), remote.title()), TYPES.get(ext));
             }
         }
         return null;
+    }
+
+    private String attributedTitle(String id, String title) {
+        return ReactionCatalog.downloadable(id) ? title + " · " + ReactionCatalog.CREDIT : title;
     }
 
     Bitmap preview(Favourite favourite, Remote remote, int pixels) throws IOException {
@@ -254,7 +297,7 @@ final class MediaShelf {
             if (row == null) continue;
             String id = row.optString("id");
             var media = row.optJSONObject("media_formats");
-            if (!id.matches("[A-Za-z0-9_-]{1,128}") || media == null) continue;
+            if (!id.matches("[A-Za-z0-9_-]{1,128}") || ReactionCatalog.downloadable(id) || media == null) continue;
             var formats = new HashMap<String, Uri>();
             for (String ext : TYPES.keySet()) {
                 var file = remoteUrl(media, ext);
@@ -277,13 +320,18 @@ final class MediaShelf {
         var format = media.optJSONObject(key);
         if (format == null || format.optLong("size", 0) > MAX_BYTES) return null;
         var uri = Uri.parse(format.optString("url"));
-        return validMediaUrl(uri) ? uri : null;
+        return secureUrl(uri) && List.of("static.klipy.com", "static1.klipy.com", "static2.klipy.com")
+                .contains(uri.getHost()) ? uri : null;
     }
 
     static boolean validMediaUrl(Uri uri) {
+        return secureUrl(uri) && (ReactionCatalog.validAsset(uri)
+                || List.of("static.klipy.com", "static1.klipy.com", "static2.klipy.com").contains(uri.getHost()));
+    }
+
+    private static boolean secureUrl(Uri uri) {
         return "https".equals(uri.getScheme()) && uri.getUserInfo() == null && uri.getPort() == -1
-                && uri.getHost() != null
-                && List.of("static.klipy.com", "static1.klipy.com", "static2.klipy.com").contains(uri.getHost());
+                && uri.getHost() != null;
     }
 
     static HttpURLConnection connect(Uri url) throws IOException {

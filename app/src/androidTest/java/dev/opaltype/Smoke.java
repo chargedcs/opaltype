@@ -14,8 +14,10 @@ import java.io.FileOutputStream;
 import java.util.Arrays;
 
 public final class Smoke extends Instrumentation {
+    private boolean onlineMedia;
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
+        onlineMedia = arguments != null && "true".equals(arguments.getString("onlineMedia"));
         start();
     }
 
@@ -25,7 +27,9 @@ public final class Smoke extends Instrumentation {
             checkDictionary();
             checkBangla();
             checkMedia();
-            report.putString("stream", "\nFreeDict, Bangla, Unicode emoji, local GIF import and linked favourite checks passed.\n");
+            if (onlineMedia) checkLiveMedia();
+            report.putString("stream", "\nFreeDict, Bangla, Unicode emoji, local GIF import and linked favourite checks passed.\n"
+                    + (onlineMedia ? "Live Noto GIF and sticker downloads and favourite readback passed.\n" : ""));
             finish(Activity.RESULT_OK, report);
         } catch (Exception | AssertionError failure) {
             report.putString("stream", "\n" + android.util.Log.getStackTraceString(failure));
@@ -80,6 +84,50 @@ public final class Smoke extends Instrumentation {
         } finally {
             if (saved != null) shelf.remove(saved);
             source.delete();
+        }
+    }
+
+    private void checkLiveMedia() throws Exception {
+        var shelf = new MediaShelf(getTargetContext());
+        check(!shelf.configured(), "Use a disposable Android profile without a KLIPY key");
+        var gif = shelf.search("rire", false, true).stream()
+                .filter(item -> item.title().equals("Tears of joy")).findFirst().orElseThrow();
+        check(gif.formats().containsKey("gif"), "Built-in catalogue returns a GIF without a key");
+        var sticker = shelf.search("laugh", true, false).stream()
+                .filter(item -> item.title().equals(gif.title())).findFirst().orElseThrow();
+        check(sticker.formats().containsKey("webp"), "Sticker search returns animated WebP");
+        check(shelf.preview(null, gif, 96) != null, "Live thumbnail decodes on Android");
+        checkTransfer(shelf, gif, "image/gif", "GIF");
+        checkTransfer(shelf, sticker, "image/webp", "RIFF");
+    }
+
+    private void checkTransfer(MediaShelf shelf, MediaShelf.Remote item, String mime, String magic)
+            throws Exception {
+        var remote = shelf.attachment(item, mime::equals);
+        check(remote != null && remote.title().contains(ReactionCatalog.CREDIT), "Attachment carries attribution");
+        byte[] online = readContent(remote);
+        check(online.length > 100 && new String(online, 0, magic.length(),
+                java.nio.charset.StandardCharsets.US_ASCII).equals(magic), "Live content stream is " + mime);
+        var prior = shelf.favourites().stream().filter(value -> value.id().equals(item.id())).findFirst();
+        check(prior.isEmpty(), "Use a disposable profile without saved test reactions");
+        MediaShelf.Favourite saved = null;
+        try {
+            shelf.toggle(item);
+            var restarted = new MediaShelf(getTargetContext());
+            saved = restarted.favourites().stream().filter(value -> value.id().equals(item.id())).findFirst().orElseThrow();
+            var local = restarted.attachment(saved);
+            check(local.uri().getPathSegments().get(0).equals("local") && local.mime().equals(mime),
+                    "Saved reaction uses a local content URI");
+            check(Arrays.equals(online, readContent(local)), "Local favourite preserves the provider bytes");
+        } finally {
+            if (saved != null) shelf.remove(saved);
+        }
+    }
+
+    private byte[] readContent(MediaShelf.Attachment item) throws Exception {
+        try (var input = getTargetContext().getContentResolver().openInputStream(item.uri())) {
+            if (input == null) throw new java.io.IOException("Content stream unavailable");
+            return input.readNBytes(MediaShelf.MAX_BYTES + 1);
         }
     }
 

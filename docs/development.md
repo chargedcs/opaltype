@@ -2,9 +2,9 @@
 
 ## Editor integration
 
-The Android IME is the normal entry point. Editor type controls the key layout and actions. Sensitive fields disable the auxiliary panels and learning, and local history avoids clipboard items flagged as sensitive. Normal typing, dictionary lookup, and emoji search are local. KLIPY receives a submitted media query or saved content ID. Dictation uses the on-device speech recognizer after the user taps the mic.
+The Android IME is the normal entry point. Editor type controls the key layout and actions. Sensitive fields disable the auxiliary panels and learning, and local history avoids clipboard items flagged as sensitive. Normal typing, dictionary lookup, and emoji search are local. For built-in Noto search, matching happens locally and Google’s CDN receives only asset requests. When a KLIPY key is configured, KLIPY receives a submitted query or saved content ID. Dictation uses the on-device speech recognizer after the user taps the mic.
 
-Imported files belong to the app and are limited to GIF, PNG, WebP and JPEG, up to 18 MB and 4096 × 4096 pixels. The Android document picker supplies each selected file. The content provider grants a receiving text field read access to the selected object only. Online favourites retain a title and ID and retrieve media from KLIPY when needed. Android delivers animated images if the receiving app accepts the format.
+Imported files belong to the app and are limited to GIF, PNG, WebP and JPEG, up to 18 MB and 4096 × 4096 pixels. The Android document picker supplies each selected file. The content provider grants a receiving text field read access to the selected object only. Noto favourites download into the same local shelf as uploads. KLIPY favourites retain a title and ID and retrieve media when needed. Android delivers animated images if the receiving app accepts the format.
 
 ## Dependencies and data
 
@@ -36,8 +36,9 @@ adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.
 adb shell am instrument -w dev.opaltype.test/dev.opaltype.Smoke
 ```
 
-
 Enable the keyboard on an Android 13+ device or emulator. Open a normal input field, a password field, and an editor that advertises GIF or image support. Exercise language switching, candidate replacement, long-press accents, typing into the password field, emoji, dictionary in both directions, import and delete, favourite restoration, dictation, and clipboard clearing. For rendering and key latency, measure frame times after repeated typing and gliding in light and dark mode. Keep test input fictional.
+
+Run the smoke command with `-e onlineMedia true` on a disposable profile without a KLIPY key to exercise live Noto GIF and WebP downloads, Android content-URI delivery, attribution and saved-byte readback. The built-in catalogue indexes 75 reactions from Google’s [Animated Noto Emoji](https://googlefonts.github.io/noto-emoji-animation/) with English and French search terms. A live emulator check also restored a starred GIF after restarting Opaltype in airplane mode.
 
 The optional KLIPY integration uses its published search, posts, and register-share API. Use an API key enabled for GIF and sticker search. Full-resolution files stream on demand. Submitted media search uses the provider's high content filter. [KLIPY API docs](https://docs.klipy.com/) · [API terms](https://klipy.com/support/api-terms)
 
