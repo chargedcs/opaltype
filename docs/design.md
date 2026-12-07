@@ -35,6 +35,10 @@ An iPhone 18 Pro recording on iOS 27.2.1 shows the character preview as a detach
 
 In a Notes recording from an iPhone 18 Pro running iOS 27.2.1, the top letter row covers about 82% of the display width. Emoji and dictation sit in the outer gutters beside the bottom row. Opaltype centres its landscape keys and suggestion bar, puts those controls beside the bottom row, and keeps the existing portrait layout. [iPhone 18 Pro recording at 3:32](https://www.youtube.com/watch?v=QY4K6IjurkE&t=212s) · [Device and OS version](https://trevornace.com/how-to-make-your-iphone-keyboard-bigger-and-easier-to-type/)
 
+## Punctuation
+
+Apple’s predictive-text guide removes the space it inserted after a suggestion when punctuation follows. Opaltype applies this to both suggestions and glided words while preserving spaces typed by hand. The Smart punctuation switch controls contextual quotes and double-hyphen conversion. Canadian French uses guillemets with nonbreaking spaces. Address fields, protected fields and keyboard searches use the literal characters. [Apple’s predictive-text guide](https://support.apple.com/en-om/guide/iphone/iphd4ea90231/ios) · [Apple’s smart punctuation guidance](https://support.apple.com/en-ca/guide/numbers-iphone/tane7f9690fb/ios)
+
 ## One-handed keyboard
 
 An iPhone 18 Pro running iOS 27.2.1 keeps the suggestion strip full width and uses about 80% of the normal key width in one-handed mode. The keys and lower controls move toward the chosen hand. The opposite edge has a chevron that restores full width. Opaltype uses the same arrangement with a neutral, high-contrast chevron. Landscape shows the full layout, and returning to portrait restores the chosen side. [iPhone 18 Pro recording at 3:12](https://www.youtube.com/watch?v=QY4K6IjurkE&t=192s) · [Apple’s one-handed keyboard guide](https://support.apple.com/guide/iphone/type-with-the-onscreen-keyboard-iph3c50f96e/27/ios/27)

@@ -98,7 +98,9 @@ public final class OpalIme extends InputMethodService {
     private String speechDraft = "";
     private List<String> candidates = List.of();
     private boolean sensitive, privateEditor, simpleField, locked, shifted, rail, wasSpace;
-    private String glideWord = "";
+    private String spacedWord = "";
+    private int spacedWordEnd = -1;
+    private boolean spacedWordWasGlided;
     private int symbols, side, selectionStart = -1, selectionEnd = -1;
     private boolean compositionAcknowledged;
     private int session;
@@ -246,7 +248,7 @@ public final class OpalIme extends InputMethodService {
         rail = false;
         correctedFrom = correctedTo = "";
         previousWord = "";
-        glideWord = "";
+        clearSpacedWord();
         stopSpeech();
         if (panel != null) panel.reset();
         updateCandidates();
@@ -273,6 +275,7 @@ public final class OpalIme extends InputMethodService {
         if (grid != null) grid.dismissPopups();
         if (languagePopup != null) languagePopup.dismiss();
         stopSpeech();
+        clearSpacedWord();
         restoreTypingKeys();
         if (panel != null && panel.isOpen()) {
             panel.reset();
@@ -699,6 +702,7 @@ public final class OpalIme extends InputMethodService {
         }
         var ic = getCurrentInputConnection();
         if (ic == null || editor == null) return;
+        clearSpacedWord();
         flush(true);
         feedback();
         if (!(editor.actionId != 0 && ic.performEditorAction(editor.actionId)) &&
@@ -727,17 +731,19 @@ public final class OpalIme extends InputMethodService {
         }
         var ic = getCurrentInputConnection();
         if (ic == null) return;
-        boolean word = text.codePoints().allMatch(Character::isLetter) || text.equals("'") || text.equals("’");
+        boolean apostrophe = text.equals("'") || text.equals("’");
+        boolean word = text.codePoints().allMatch(Character::isLetter) ||
+                (apostrophe && (composing.length() > 0 || !smartPunctuation()));
         wasSpace = false;
-        glideWord = "";
         correctedFrom = correctedTo = "";
         if (!sensitive && !simpleField && word && composing.length() < 40) {
+            clearSpacedWord();
             composing.append(text);
             showComposition(ic);
             updateCandidates();
         } else {
             flush(!word);
-            commitDirect(text);
+            commitTypedText(ic, text);
         }
         consumeShift();
     }
@@ -750,7 +756,74 @@ public final class OpalIme extends InputMethodService {
         }
     }
 
+    private boolean smartPunctuation() {
+        return !privateEditor && !simpleField && prefs.getBoolean("smart_punctuation", true);
+    }
+
+    private String displayApostrophes(String text) {
+        return text.indexOf('\'') >= 0 && smartPunctuation() && language != Language.BN
+                ? text.replace('\'', '’') : text;
+    }
+
+    private void commitTypedText(InputConnection ic, String text) {
+        if (text.length() == 1 && !privateEditor && !simpleField) {
+            char symbol = text.charAt(0);
+            boolean wantsSpaceRemoved = spacedWordEnd >= 0 && ".,!?;:…)]}”’»।".indexOf(symbol) >= 0;
+            boolean wantsSmart = (symbol == '\'' || symbol == '"' || symbol == '-') && smartPunctuation();
+            if (wantsSpaceRemoved || wantsSmart) {
+                var context = ic.getSurroundingText(wantsSpaceRemoved ? spacedWord.length() : 1, 0, 0);
+                if (context != null) {
+                    var nearby = context.getText();
+                    int start = context.getSelectionStart();
+                    int before = start > 0 ? Character.codePointBefore(nearby, start) : -1;
+                    int remove = 0;
+                    if (wantsSpaceRemoved && start == context.getSelectionEnd()
+                            && context.getOffset() >= 0 && context.getOffset() + start == spacedWordEnd
+                            && TextUtils.equals(nearby.subSequence(0, start), spacedWord)) remove = 1;
+                    if (wantsSmart && symbol == '-' && before == '-' && start == context.getSelectionEnd()) {
+                        remove = 1;
+                        text = "—";
+                    } else if (wantsSmart && symbol != '-') {
+                        boolean opening = before == -1 || Character.isWhitespace(before)
+                                || Character.isSpaceChar(before) || "([{“‘«".indexOf(before) >= 0;
+                        if (symbol == '\'') text = opening ? "‘" : "’";
+                        else if (language == Language.FR) text = opening ? "«\u00a0" : "\u00a0»";
+                        else text = opening ? "“" : "”";
+                    }
+                    if (remove > 0) {
+                        ic.beginBatchEdit();
+                        ic.deleteSurroundingText(remove, 0);
+                        commitDirect(text);
+                        ic.endBatchEdit();
+                        return;
+                    }
+                }
+            }
+        }
+        commitDirect(text);
+    }
+
+    private void clearSpacedWord() {
+        spacedWord = "";
+        spacedWordEnd = -1;
+        spacedWordWasGlided = false;
+    }
+
+    private void commitWordAndSpace(InputConnection ic, String word, boolean glided) {
+        clearSpacedWord();
+        String tail = displayApostrophes(word) + " ";
+        if (!ic.commitText(tail, 1)) return;
+        var cursor = ic.getSurroundingText(0, 0, 0);
+        if (cursor != null && cursor.getOffset() >= 0 && cursor.getSelectionStart() == cursor.getSelectionEnd()) {
+            spacedWordEnd = cursor.getOffset() + cursor.getSelectionStart();
+        }
+        spacedWord = tail;
+        spacedWordWasGlided = glided;
+        wasSpace = false;
+    }
+
     private void commitDirect(String value) {
+        clearSpacedWord();
         var ic = getCurrentInputConnection();
         if (ic == null) return;
         if (editor != null && editor.inputType == InputType.TYPE_NULL && value.length() == 1) {
@@ -782,7 +855,7 @@ public final class OpalIme extends InputMethodService {
             wasSpace = true;
             spaceTime = now;
         }
-        glideWord = "";
+        clearSpacedWord();
         shifted = !sensitive && !simpleField && wantsCapitals();
         grid.updateShift();
         updateCandidates();
@@ -805,11 +878,12 @@ public final class OpalIme extends InputMethodService {
                 ic.finishComposingText();
                 compositionAcknowledged = false;
             }
-            glideWord = "";
+            clearSpacedWord();
             updateCandidates();
             return;
         }
         if (selectionStart != selectionEnd) {
+            clearSpacedWord();
             ic.commitText("", 1);
             return;
         }
@@ -829,21 +903,21 @@ public final class OpalIme extends InputMethodService {
             ic.commitText(correctedFrom, 1);
             ic.endBatchEdit();
             correctedFrom = correctedTo = "";
-        } else if (!glideWord.isEmpty() && prefix.endsWith(glideWord)) {
-            ic.deleteSurroundingText(glideWord.length(), 0);
+        } else if (spacedWordWasGlided && prefix.endsWith(spacedWord)) {
+            ic.deleteSurroundingText(spacedWord.length(), 0);
         } else {
             clusters.setText(prefix);
             int end = clusters.last();
             int start = clusters.previous();
             ic.deleteSurroundingText(end - Math.max(0, start), 0);
         }
-        glideWord = "";
+        clearSpacedWord();
         updateCandidates();
     }
 
     void moveCursor(int delta, boolean selecting) {
         flush(false);
-        glideWord = "";
+        clearSpacedWord();
         correctedFrom = correctedTo = "";
         int key = delta > 0 ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT;
         for (int n = 0; n < Math.min(10, Math.abs(delta)); n++) cursorEvent(key, selecting);
@@ -851,7 +925,7 @@ public final class OpalIme extends InputMethodService {
 
     void moveCursorLine(boolean forward, boolean selecting) {
         flush(false);
-        glideWord = "";
+        clearSpacedWord();
         correctedFrom = correctedTo = "";
         cursorEvent(forward ? KeyEvent.KEYCODE_DPAD_DOWN : KeyEvent.KEYCODE_DPAD_UP, selecting);
     }
@@ -867,15 +941,16 @@ public final class OpalIme extends InputMethodService {
 
     void glide(String trace, String turns) {
         if (trace.length() < 2 || panel.isOpen()) return;
+        var ic = getCurrentInputConnection();
+        if (ic == null) return;
         var model = lexicon();
         String decoded = language == Language.BN ? bangla.glide(trace, turns)
                 : model == null ? "" : model.glide(trace, turns);
         if (decoded.isEmpty()) return;
         flush(false);
         String value = language != Language.BN && uppercase() ? matchCase("A", decoded) : decoded;
-        commitDirect(value + " ");
+        commitWordAndSpace(ic, value, true);
         previousWord = value.toLowerCase(Locale.ROOT);
-        glideWord = value + " ";
         shifted = false;
         grid.updateShift();
         updateCandidates();
@@ -883,7 +958,7 @@ public final class OpalIme extends InputMethodService {
 
     private void showComposition(InputConnection ic) {
         String text = composing.toString();
-        String display = language == Language.BN ? bangla.candidates(text).get(0) : text;
+        String display = language == Language.BN ? bangla.candidates(text).get(0) : displayApostrophes(text);
         ic.setComposingText(display, 1);
     }
 
@@ -892,6 +967,8 @@ public final class OpalIme extends InputMethodService {
         super.onUpdateSelection(oldStart,oldEnd,newStart,newEnd,candStart,candEnd);
         selectionStart = newStart;
         selectionEnd = newEnd;
+        if (spacedWordEnd >= 0 && oldStart == spacedWordEnd && oldEnd == spacedWordEnd
+                && (newStart != spacedWordEnd || newEnd != spacedWordEnd)) clearSpacedWord();
         if (composing.length() == 0) return;
         if (newStart == newEnd && candStart >= 0 && candEnd == newEnd) {
             compositionAcknowledged = true;
@@ -914,11 +991,11 @@ public final class OpalIme extends InputMethodService {
             String replacement = automaticReplacement(raw);
             if (replacement != null) output = replacement;
             if (!raw.equals(output)) {
-                correctedFrom = raw;
-                correctedTo = output;
+                correctedFrom = displayApostrophes(raw);
+                correctedTo = displayApostrophes(output);
             }
         }
-        if (ic != null) ic.commitText(output, 1);
+        if (ic != null) ic.commitText(displayApostrophes(output), 1);
         previousWord = output.toLowerCase(Locale.ROOT);
         clearComposition();
         updateCandidates();
@@ -927,7 +1004,7 @@ public final class OpalIme extends InputMethodService {
     private void select(String word) {
         var ic = getCurrentInputConnection();
         if (ic == null) return;
-        ic.commitText(word + " ", 1);
+        commitWordAndSpace(ic, word, false);
         previousWord = word.toLowerCase(Locale.ROOT);
         clearComposition();
         shifted = false;
@@ -1046,7 +1123,7 @@ public final class OpalIme extends InputMethodService {
         String automatic = automaticReplacement(composing.toString());
         for (int index = 0; index < candidateViews.length; index++) {
             var button = candidateViews[index];
-            String value = candidateAt(index, automatic);
+            String value = displayApostrophes(candidateAt(index, automatic));
             boolean selected = index == 1 && automatic != null;
             if (button.isSelected() != selected) {
                 button.setSelected(selected);

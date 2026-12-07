@@ -56,6 +56,10 @@ With gesture navigation active, glide through H, E, L and O for `hello`. A singl
 
 The decoder keeps both the visited keys and the keys at changes in direction. Bends help rank potential words when a finger crosses extra keys between letters. On a warmed JVM, four sample lookups across the English and French assets measured 0.27 ms p95 with or without bend scoring. This measures only dictionary lookup on the development host.
 
+### Punctuation check
+
+Glide a word and insert a period, then tap a suggestion and insert a comma. The punctuation attaches to each word. Type a space by hand and repeat to verify that the typed space stays. In English, type a quoted word, a contraction and two hyphens. In Canadian French, check the French quotation marks and their nonbreaking spaces. Repeat with Smart punctuation off and in email, URL and password fields to verify literal characters.
+
 ### One-handed layout check
 
 In portrait, hold Space and choose Left or Right. Type a letter, switch to symbols, and tap the chevron in the opposite gutter. Confirm the keys return to full width and the editor keeps its text. Rotate while a side is selected and check that the keyboard expands in landscape and restores that side on returning to portrait. Repeat in an open tool search and in a protected field.

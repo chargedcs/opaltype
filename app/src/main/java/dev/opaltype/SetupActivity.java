@@ -116,6 +116,7 @@ public final class SetupActivity extends Activity {
         toggle(typing, "Key clicks", "sound", false);
         toggle(typing, "Character preview", "character_preview", true);
         toggle(typing, "Automatic correction", "autocorrect", true);
+        toggle(typing, "Smart punctuation", "smart_punctuation", true);
         toggle(typing, "Glide typing", "glide", true);
         toggle(typing, "Clipboard history", "clipboard", false);
         action(typing, "Microphone access", () ->
