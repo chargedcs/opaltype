@@ -23,6 +23,12 @@ On the 720 px-wide Android emulator, the last key face ends 117 px above the ges
 
 Across dark and light test editors, the median portrait panel tone near the suggestion row varied by 11 levels out of 255 in both themes, down from 24 in Dark and 31 in Light. In the dark reference, the median top-row glyph height is 3.8% of display width and the 123 label is 3.3%. In the matching Opaltype capture, they are 3.9% and 3.5%.
 
+## Suggestions and accents
+
+Apple's predictive-text capture informed the taller suggestion lettering. Opaltype marks the replacement that Space would commit with a neutral pill and keeps the original spelling available at the left. The pill follows the automatic correction setting. [Apple predictive text capture](https://cdsassets.apple.com/live/7WUAS350/images/ios/ios-26-iphone-17-pro-messages-predictive-text-options.png)
+
+The iPhone guide's E-key capture shows a continuous surface with one highlighted character and lettering close to the height of the letter legends. Opaltype uses a single rounded strip with flat options and follows the finger as it moves between them. [Apple accent capture](https://ipcdn-web.apple.com/assets/v2/web/a86c8bc1-f01f-419b-ad98-c5e0aecaca27)
+
 ## Landscape keyboard
 
 In a Notes recording from an iPhone 18 Pro running iOS 27.2.1, the top letter row covers about 82% of the display width. Emoji and dictation sit in the outer gutters beside the bottom row. Opaltype centres its landscape keys and suggestion bar, puts those controls beside the bottom row, and keeps the existing portrait layout. [iPhone 18 Pro recording at 3:32](https://www.youtube.com/watch?v=QY4K6IjurkE&t=212s) · [Device and OS version](https://trevornace.com/how-to-make-your-iphone-keyboard-bigger-and-easier-to-type/)

@@ -323,13 +323,21 @@ public final class OpalIme extends InputMethodService {
                         clipboardOffer = null;
                         commitDirect(value);
                         renderCandidates();
-                    } else if (index < candidates.size()) {
-                        select(candidates.get(index));
+                    } else {
+                        String word = candidateAt(index, automaticReplacement(composing.toString()));
+                        if (!word.isEmpty()) select(word);
                     }
                 });
-                candidateViews[i].setBackground(null);
-                candidateViews[i].setSingleLine(true);
-                candidateViews[i].setEllipsize(TextUtils.TruncateAt.END);
+                var choice = candidateViews[i];
+                glass.selectionPill(choice, 6, 1);
+                int size = landscape ? 14 : 16;
+                choice.setTextSize(size);
+                glass.font(choice, 460, size);
+                choice.setSingleLine(true);
+                choice.setHorizontallyScrolling(false);
+                choice.setAutoSizeTextTypeUniformWithConfiguration(12, size, 1,
+                        android.util.TypedValue.COMPLEX_UNIT_SP);
+                choice.setEllipsize(TextUtils.TruncateAt.END);
             }
             renderCandidates();
         }
@@ -794,13 +802,9 @@ public final class OpalIme extends InputMethodService {
         String output = raw;
         if (language == Language.BN) {
             output = bangla.candidates(raw).get(0);
-        } else if (allowCorrection && !privateEditor && prefs.getBoolean("autocorrect", true)) {
-            String shortcut = prefs.getString("replace:" + raw.toLowerCase(Locale.ROOT), null);
-            if (shortcut == null && raw.equalsIgnoreCase("omw")) shortcut = "On my way!";
-            if (shortcut != null) output = shortcut;
-            else if (predictionInput.equals(raw) && !predictionCorrection.equals(raw)) {
-                output = matchCase(raw, predictionCorrection);
-            }
+        } else if (allowCorrection) {
+            String replacement = automaticReplacement(raw);
+            if (replacement != null) output = replacement;
             if (!raw.equals(output)) {
                 correctedFrom = raw;
                 correctedTo = output;
@@ -906,11 +910,41 @@ public final class OpalIme extends InputMethodService {
         renderCandidates();
     }
 
+    private String automaticReplacement(String raw) {
+        if (raw.isEmpty() || privateEditor || simpleField || language == Language.BN ||
+                !prefs.getBoolean("autocorrect", true)) return null;
+        String replacement = prefs.getString("replace:" + raw.toLowerCase(Locale.ROOT), null);
+        if (replacement == null && raw.equalsIgnoreCase("omw")) replacement = "On my way!";
+        if (replacement == null && predictionInput.equals(raw)) {
+            replacement = matchCase(raw, predictionCorrection);
+        }
+        return raw.equals(replacement) ? null : replacement;
+    }
+
+    private String candidateAt(int index, String automatic) {
+        if (automatic != null) {
+            if (index == 0) return composing.toString();
+            if (index == 1) return automatic;
+            for (String candidate : candidates) {
+                if (!candidate.contentEquals(composing) && !candidate.equals(automatic)) return candidate;
+            }
+            return "";
+        }
+        return index < candidates.size() ? candidates.get(index) : "";
+    }
+
     private void renderCandidates() {
         if (candidateViews == null) return;
-        for (int index=0; index<candidateViews.length; index++) {
+        String automatic = automaticReplacement(composing.toString());
+        for (int index = 0; index < candidateViews.length; index++) {
             var button = candidateViews[index];
-            String value = index < candidates.size() ? candidates.get(index) : "";
+            String value = candidateAt(index, automatic);
+            boolean selected = index == 1 && automatic != null;
+            if (button.isSelected() != selected) {
+                button.setSelected(selected);
+                button.setStateDescription(selected ? "Auto-correction" : null);
+            }
+            if (index == 0 && automatic != null) value = "“" + value + "”";
             if (index == 0 && offerPaste()) {
                 String excerpt = clipboardOffer.replaceAll("\\s+", " ");
                 int length = Math.min(excerpt.length(), 14);

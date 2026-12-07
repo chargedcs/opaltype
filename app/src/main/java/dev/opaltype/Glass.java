@@ -8,6 +8,7 @@ import android.graphics.Typeface;
 import android.view.View;
 import android.widget.ImageButton;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.view.Gravity;
@@ -100,6 +101,21 @@ final class Glass {
         face.setCornerRadius(dp(19));
         face.setStroke(dp(1), dark ? 0xff515151 : 0xffd4d4d4);
         return face;
+    }
+
+    void selectionPill(View view, int horizontalInset, int verticalInset) {
+        var face = new GradientDrawable();
+        face.setColor(dark ? 0xff4b4b4b : 0xffdcdcdf);
+        face.setCornerRadius(dp(12));
+        var pill = new InsetDrawable(face, dp(horizontalInset), dp(verticalInset),
+                dp(horizontalInset), dp(verticalInset));
+        var states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_selected}, pill);
+        states.addState(new int[]{android.R.attr.state_pressed}, pill.getConstantState().newDrawable());
+        states.addState(new int[0], new android.graphics.drawable.ColorDrawable(0));
+        view.setBackground(states);
+        int textInset = dp(horizontalInset + 4);
+        view.setPadding(textInset, 0, textInset, 0);
     }
 
     void settingsControl(View view, boolean filled) {

@@ -38,7 +38,7 @@ final class KeyGrid extends LinearLayout {
     private float rowMargin;
     private final int slop;
     private static final Map<String, String> ACCENTS = Map.ofEntries(
-            Map.entry("a","à â ä æ á ã å"), Map.entry("c","ç ć č"), Map.entry("e","é è ê ë ē"),
+            Map.entry("a","à â ä æ á ã å"), Map.entry("c","ç ć č"), Map.entry("e","ë é e è ê ě ẽ ē ė ę"),
             Map.entry("i","î ï í ì ī"), Map.entry("o","ô œ ö ó ò õ"), Map.entry("u","ù û ü ú ū"),
             Map.entry("y","ÿ ý"), Map.entry("n","ñ ń"), Map.entry("$","¢ € £ ¥"),
             Map.entry("-","– — •"), Map.entry("'","’ ‘ « »"), Map.entry(".","… .com .ca"),
@@ -192,13 +192,15 @@ final class KeyGrid extends LinearLayout {
         dismissAlternates();
         var options = new LinearLayout(getContext());
         options.setAccessibilityPaneTitle("Key alternatives");
-        int padding = glass.dp(4);
+        int padding = glass.dp(6);
         options.setPadding(padding, padding, padding, padding);
         var values = alternates.split(" ");
         anchor.getWindowVisibleDisplayFrame(bounds);
-        int width = Math.min(glass.dp(46) * values.length + 2 * padding, bounds.width() - 2 * padding);
+        int cellWidth = glass.dp(alternates.contains(" .") ? 48 : 40);
+        int width = Math.min(cellWidth * values.length + 2 * padding, bounds.width() - 2 * padding);
         if (width <= 0) return false;
-        int height = glass.dp(42) + 4 * padding;
+        int cellHeight = landscape ? 39 : 55;
+        int height = glass.dp(cellHeight) + 2 * padding;
         var popup = new PopupWindow(options, width, height, !anchor.isPressed());
         popup.setBackgroundDrawable(glass.popupFace());
         popup.setElevation(glass.dp(8));
@@ -209,22 +211,27 @@ final class KeyGrid extends LinearLayout {
             alternatePopup = null;
             alternateAnchor = null;
         });
-        for (var value : values) {
+        int preferred = "e".equals(anchor.getTag()) ? 1 : 0;
+        for (int i = 0; i < values.length; i++) {
+            String value = values[i];
             String label = ime.uppercase() ? value.toUpperCase(Locale.ROOT) : value;
             var option = glass.action(label, null, () -> {
                 popup.dismiss();
                 ime.character(label);
             });
-            int size = label.length() > 1 ? 15 : 20;
+            int size = label.length() > 1 ? 14 : landscape ? 19 : 23;
             option.setTextSize(size);
-            glass.font(option, 500, size);
-            glass.rowItem(options, option, 42, 1, 4);
+            glass.font(option, 465, size);
+            glass.selectionPill(option, 1, 4);
+            option.setSelected(i == preferred);
+            options.addView(option, new LinearLayout.LayoutParams(0, glass.dp(cellHeight), 1));
         }
         alternatePopup = popup;
         alternateAnchor = anchor.isPressed() ? anchor : null;
         movedFromAnchor = false;
         anchor.getLocationOnScreen(optionOrigin);
-        int left = optionOrigin[0] + (anchor.getWidth() - width) / 2;
+        int target = padding + Math.round((preferred + .5f) * (width - 2 * padding) / values.length);
+        int left = optionOrigin[0] + anchor.getWidth() / 2 - target;
         left = Math.max(bounds.left + padding, Math.min(left, bounds.right - padding - width));
         popup.showAsDropDown(anchor, left - optionOrigin[0], -anchor.getHeight() - height - padding);
         return true;
@@ -236,13 +243,14 @@ final class KeyGrid extends LinearLayout {
             case MotionEvent.ACTION_MOVE -> {
                 movedFromAnchor |= event.getX() < 0 || event.getX() >= anchor.getWidth()
                         || event.getY() < 0 || event.getY() >= anchor.getHeight();
-                highlightAlternate(event);
+                if (movedFromAnchor) highlightAlternate(event);
             }
             case MotionEvent.ACTION_UP -> {
-                var selected = highlightAlternate(event);
-                if (selected != null) selected.performClick();
-                else if (movedFromAnchor) dismissAlternates();
-                else {
+                if (movedFromAnchor) {
+                    var selected = highlightAlternate(event);
+                    if (selected == null) dismissAlternates();
+                    else selected.performClick();
+                } else {
                     alternateAnchor = null;
                     alternatePopup.setFocusable(true);
                     alternatePopup.update();
@@ -264,7 +272,7 @@ final class KeyGrid extends LinearLayout {
             var option = options.getChildAt(i);
             boolean inside = x >= option.getLeft() && x < option.getRight()
                     && y >= option.getTop() && y < option.getBottom();
-            option.setPressed(inside);
+            option.setSelected(inside);
             if (inside) selected = option;
         }
         return selected;
