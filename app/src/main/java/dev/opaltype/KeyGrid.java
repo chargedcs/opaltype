@@ -14,6 +14,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.PopupWindow;
 import android.widget.TextView;
@@ -42,6 +43,7 @@ final class KeyGrid extends LinearLayout {
     private boolean beganOnLetter, gliding, candidateSearch;
     private boolean landscape;
     private TextView dragTarget;
+    private ImageButton microphone;
     private boolean shiftSwiping;
     private KeyButton numbersKey, numbersAnchor;
     private boolean numbersPreview, numbersDragged;
@@ -88,6 +90,7 @@ final class KeyGrid extends LinearLayout {
         letters.clear();
         numberChoices.clear();
         numbersKey = null;
+        microphone = null;
         removeAllViews();
         candidateSearch = search;
         var configuration = getResources().getConfiguration();
@@ -265,9 +268,16 @@ final class KeyGrid extends LinearLayout {
     }
 
     private View microphone() {
+        microphone = glass.icon(R.drawable.keyboard_mic, "Dictation", ime::toggleSpeech);
+        if (ime.isDictating()) updateMicrophone();
+        return microphone;
+    }
+
+    void updateMicrophone() {
+        if (microphone == null) return;
         boolean listening = ime.isDictating();
-        return glass.icon(listening ? R.drawable.keyboard_stop : R.drawable.keyboard_mic,
-                listening ? "Stop dictation" : "Dictation", ime::toggleSpeech);
+        microphone.setImageResource(listening ? R.drawable.keyboard_stop : R.drawable.keyboard_mic);
+        microphone.setContentDescription(listening ? "Stop dictation" : "Dictation");
     }
 
     private void landscapeControls(LinearLayout bottom) {

@@ -34,7 +34,7 @@
 - **Dictionary.** Look up a word in English or French and tap a translation to insert it. FreeDict data ships with the app for offline use.
 - **Emoji and clipboard.** Search Unicode emoji or browse categories and recent picks. Optional clipboard history keeps up to 20 snippets in memory. It skips clips marked sensitive and clips copied while a protected field is active.
 - **GIFs and stickers.** Search built-in Noto reactions in English or French with no API key. Imports and favourited Noto reactions work offline. Set a KLIPY key to search its wider catalogue. KLIPY favourites also appear locally and reload by ID when connected.
-- **Dictation.** Tap the mic to start on-device speech recognition. Availability and languages depend on your Android speech service and installed models.
+- **Dictation.** Tap the mic to start on-device speech recognition. Keep typing while the mic is active. Punctuation, capitalization and language availability depend on your Android speech service and installed models.
 
 ## Use the keyboard
 

@@ -56,7 +56,7 @@ Hold `123`, slide to a digit or punctuation mark, and lift to insert it and retu
 
 ### Dictation regression check
 
-Use a device with an on-device speech recognizer and the appropriate language models. Grant microphone access in Opaltype settings. Dictate into a plain editor, then into a GIF search field and confirm the transcript stays in that field. Switch languages while the mic is active and confirm the previous session ends without inserting a transcript. Focus a password field and confirm the mic is hidden.
+Use a device with an on-device speech recognizer and the appropriate language models. Grant microphone access in Opaltype settings. Dictate into a plain editor, type while listening, then stop the mic. Confirm the suggestion strip keeps showing typing suggestions while the mic is active and the final transcript is inserted once alongside typed text. Repeat in GIF search and check that the draft stays in the search box and only the final transcript becomes part of the query. Switch languages or focus a password field while listening. Confirm the previous session clears the draft and the password field hides the mic.
 
 ### Clipboard regression check
 

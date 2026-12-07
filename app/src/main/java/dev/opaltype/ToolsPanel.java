@@ -3,7 +3,10 @@ package dev.opaltype;
 
 import android.content.res.ColorStateList;
 import android.graphics.drawable.AnimatedImageDrawable;
+import android.text.SpannableString;
+import android.text.Spanned;
 import android.text.TextUtils;
+import android.text.style.ForegroundColorSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.HorizontalScrollView;
@@ -143,9 +146,12 @@ final class ToolsPanel extends LinearLayout {
     }
 
     void appendDictation(String text) {
-        if (!searching) return;
+        if (searching) append(dictationSuffix(text));
+    }
+
+    private String dictationSuffix(String text) {
         boolean separator = query.length() > 0 && !Character.isWhitespace(query.charAt(query.length() - 1));
-        append(separator ? " " + text : text);
+        return separator ? " " + text : text;
     }
 
     void erase() {
@@ -222,17 +228,25 @@ final class ToolsPanel extends LinearLayout {
         });
     }
 
-    private void showQuery() {
+    void showQuery() {
         queryView.setVisibility(canSearch() ? VISIBLE : GONE);
         String hint = switch (mode) {
             case MEDIA -> stickers ? "Search stickers" : "Search GIFs";
             case DICTIONARY -> "Look up one word";
             default -> "Find an emoji";
         };
+        boolean listening = searching && ime.isDictating();
         boolean empty = query.length() == 0;
-        queryView.setText(empty ? hint : query.toString());
+        String draft = listening ? ime.speechDraft() : "";
+        CharSequence label = empty ? hint : query.toString();
+        if (!draft.isEmpty()) {
+            var preview = new SpannableString(dictationSuffix(draft));
+            preview.setSpan(new ForegroundColorSpan(glass.dim), 0, preview.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            label = TextUtils.concat(query.toString(), preview);
+        }
+        queryView.setText(label);
         queryView.setTextColor(empty ? glass.dim : glass.ink);
-        queryView.setContentDescription(empty ? hint : hint + ", " + query);
+        queryView.setContentDescription(empty && draft.isEmpty() ? hint : hint + ", " + label);
     }
 
     private void dictionary(int request) {

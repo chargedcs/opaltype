@@ -51,6 +51,10 @@ This layer keeps the same key height and row positions as the alphabet. The seco
 
 On the 720 px gesture-navigation emulator, the five third-row punctuation keys occupy 12.1% to 12.2% of display width each. They occupy 12.3% to 12.5% each in the Apple illustration.
 
+## Dictation
+
+Apple’s iOS 27 guide keeps the letter keys visible during dictation and describes automatic punctuation in supported languages. Opaltype keeps the keys and suggestion strip in place during dictation. In its search panels, recognized words appear as a draft inside the search box until the recognizer returns the final result. Normal text fields request capitalization and punctuation from Android’s recognizer when supported. [Apple’s iOS 27 dictation guide](https://support.apple.com/guide/iphone/dictate-text-iph2c0651d2/27/ios/27)
+
 ## Panel motion
 
 Emoji, dictionary, GIFs and stickers open as browsing panels in place of the keys. Tapping a search field reveals the full-sized typing grid beneath it. Empty states fit the hint text. Results expand the panel upward to a scrollable limit. Done returns to the panel and keeps the current query. Returning to typing, opening the language picker, and changing the setup appearance use short fades or slides. Android's animation setting also controls these transitions.

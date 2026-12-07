@@ -89,6 +89,7 @@ public final class OpalIme extends InputMethodService {
     private Bangla bangla = new Bangla();
     private EditorInfo editor;
     private SpeechRecognizer speech;
+    private String speechDraft = "";
     private List<String> candidates = List.of();
     private boolean sensitive, privateEditor, simpleField, locked, shifted, rail, wasSpace;
     private String glideWord = "";
@@ -1109,6 +1110,7 @@ public final class OpalIme extends InputMethodService {
 
     boolean privateInput() { return privateEditor; }
     boolean isDictating() { return speech != null; }
+    String speechDraft() { return speechDraft; }
 
     void toggleSpeech() {
         if (speech != null) {
@@ -1143,31 +1145,55 @@ public final class OpalIme extends InputMethodService {
             @Override public void onBufferReceived(byte[] buffer) {}
             @Override public void onEndOfSpeech() {}
             @Override public void onError(int error) {
-                if (speech != recognizer || generation != session) return;
-                toast("Dictation unavailable or no speech detected");
+                if (!current()) return;
+                toast(switch (error) {
+                    case SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> "On-device dictation does not support " + language.title;
+                    case SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "Download the " + language.title + " speech model in Android settings";
+                    case SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech detected";
+                    default -> "On-device dictation is unavailable right now";
+                });
                 stopSpeech();
             }
+
             @Override public void onResults(Bundle results) {
-                if (speech != recognizer || generation != session) return;
-                var words = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                if (words != null && !words.isEmpty() && !privateEditor) {
-                    String utterance = words.get(0).strip();
-                    if (!utterance.isEmpty()) {
-                        if (search) panel.appendDictation(utterance);
-                        else commitDictation(utterance);
-                    }
-                }
+                if (!current()) return;
+                String utterance = transcript(results);
                 stopSpeech();
+                if (utterance.isEmpty()) return;
+                if (search) panel.appendDictation(utterance);
+                else commitDictation(utterance);
             }
-            @Override public void onPartialResults(Bundle partialResults) {}
+
+            @Override public void onPartialResults(Bundle results) {
+                if (!search || !current()) return;
+                String draft = transcript(results);
+                if (draft.isEmpty() || speechDraft.equals(draft)) return;
+                speechDraft = draft;
+                panel.showQuery();
+            }
+
             @Override public void onEvent(int eventType, Bundle params) {}
+
+            private boolean current() {
+                return speech == recognizer && generation == session && !privateEditor;
+            }
+
+            private String transcript(Bundle results) {
+                var words = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                String value = words == null || words.isEmpty() ? null : words.get(0);
+                return value == null ? "" : value.strip();
+            }
         });
         var request = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language.tag)
-                .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
-        speech.startListening(request);
-        refreshGrid();
+                .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, search);
+        if (!search && !simpleField) {
+            request.putExtra(RecognizerIntent.EXTRA_ENABLE_FORMATTING, RecognizerIntent.FORMATTING_OPTIMIZE_LATENCY);
+        }
+        recognizer.startListening(request);
+        refreshSpeechUi();
     }
 
     private void commitDictation(String utterance) {
@@ -1175,18 +1201,43 @@ public final class OpalIme extends InputMethodService {
         if (ic == null) return;
         boolean hadWord = composing.length() > 0;
         flush(false);
-        var previous = ic.getTextBeforeCursor(1, 0);
-        boolean join = hadWord || (previous != null && previous.length() > 0 &&
-                Character.isLetterOrDigit(previous.charAt(0)));
-        commitDirect((join && Character.isLetterOrDigit(utterance.codePointAt(0)) ? " " : "") + utterance);
+        if (!simpleField && selectionStart == selectionEnd) {
+            var surrounding = ic.getSurroundingText(2, 2, 0);
+            CharSequence nearby = surrounding == null ? "" : surrounding.getText();
+            int start = surrounding == null ? 0 : surrounding.getSelectionStart();
+            int end = surrounding == null ? 0 : surrounding.getSelectionEnd();
+            boolean spaceBefore = start == end && (hadWord ||
+                    (start > 0 && joinsDictation(Character.codePointBefore(nearby, start))));
+            boolean spaceAfter = start == end && end < nearby.length() &&
+                    Character.isLetterOrDigit(Character.codePointAt(nearby, end)) &&
+                    joinsDictation(utterance.codePointBefore(utterance.length()));
+            if (spaceBefore && Character.isLetterOrDigit(utterance.codePointAt(0))) utterance = " " + utterance;
+            if (spaceAfter) utterance += " ";
+        }
+        commitDirect(utterance);
+        wasSpace = false;
+        if (!locked) shifted = !simpleField && wantsCapitals();
+        grid.updateShift();
+    }
+
+    private static boolean joinsDictation(int codePoint) {
+        int category = Character.getType(codePoint);
+        return Character.isLetterOrDigit(codePoint) || ".,;:!?…।".indexOf(codePoint) >= 0 ||
+                category == Character.NON_SPACING_MARK || category == Character.COMBINING_SPACING_MARK;
     }
 
     private void stopSpeech() {
         if (speech == null) return;
         var recognizer = speech;
         speech = null;
+        speechDraft = "";
         recognizer.destroy();
-        if (grid != null && panel != null) refreshGrid();
+        refreshSpeechUi();
+    }
+
+    private void refreshSpeechUi() {
+        if (panel != null && panel.searching()) panel.showQuery();
+        if (grid != null) grid.updateMicrophone();
     }
 
     void toast(String message) {
