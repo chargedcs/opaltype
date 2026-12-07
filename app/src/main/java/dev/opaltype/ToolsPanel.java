@@ -2,11 +2,14 @@
 package dev.opaltype;
 
 import android.content.res.ColorStateList;
+import android.graphics.drawable.AnimatedImageDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.PopupWindow;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -24,6 +27,7 @@ final class ToolsPanel extends LinearLayout {
     private final LinearLayout results;
     private final ScrollView scroll;
     private final TextView queryView;
+    private PopupWindow mediaPreview;
     private final StringBuilder query = new StringBuilder();
     private final ArrayList<String> recentEmoji = new ArrayList<>();
     private Mode mode = Mode.NONE;
@@ -113,6 +117,7 @@ final class ToolsPanel extends LinearLayout {
     }
 
     void reset() {
+        dismissMediaPreview();
         version++;
         mode = Mode.NONE;
         searching = false;
@@ -449,6 +454,14 @@ final class ToolsPanel extends LinearLayout {
         caption.setEllipsize(TextUtils.TruncateAt.END);
         card.addView(caption, -1, glass.dp(35));
         picture.setOnClickListener(view -> send(saved, remote));
+        boolean local = saved != null && !saved.file().isEmpty();
+        if (local ? List.of("image/gif", "image/webp").contains(MediaShelf.mime(saved.file()))
+                : remote != null && (remote.formats().containsKey("gif") || remote.formats().containsKey("webp"))) {
+            picture.setOnLongClickListener(view -> {
+                previewMedia(picture, saved, remote, title);
+                return true;
+            });
+        }
         boolean active = saved != null || ime.media.favourite(remote);
         var star = glass.action(active ? "★" : "☆", active ? "Remove favourite" : "Add favourite", () -> {
             if (saved != null && !saved.file().isEmpty()) {
@@ -495,6 +508,63 @@ final class ToolsPanel extends LinearLayout {
                 });
             } catch (Exception ignored) { }
         });
+    }
+
+    private void previewMedia(View anchor, MediaShelf.Favourite saved, MediaShelf.Remote remote, String title) {
+        dismissMediaPreview();
+        var box = new LinearLayout(ime);
+        box.setOrientation(VERTICAL);
+        int inset = glass.dp(8);
+        box.setPadding(inset, inset, inset, inset);
+        var image = new ImageView(ime);
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        image.setContentDescription(title);
+        box.addView(image, -1, glass.dp(150));
+        var status = glass.text("Loading preview…", 14);
+        box.addView(status, -1, glass.dp(26));
+        var insert = glass.action("Insert", "Insert " + title, () -> {
+            dismissMediaPreview();
+            send(saved, remote);
+        });
+        box.addView(insert, -1, glass.dp(42));
+
+        int width = Math.min(glass.dp(220), getWidth());
+        int height = glass.dp(218) + 2 * inset;
+        var popup = new PopupWindow(box, width, height, true);
+        popup.setBackgroundDrawable(glass.popupFace());
+        popup.setInputMethodMode(PopupWindow.INPUT_METHOD_NOT_NEEDED);
+        popup.setOutsideTouchable(true);
+        popup.setElevation(glass.dp(8));
+        popup.setOnDismissListener(() -> {
+            if (image.getDrawable() instanceof AnimatedImageDrawable animated) animated.stop();
+            image.setImageDrawable(null);
+            if (mediaPreview == popup) mediaPreview = null;
+        });
+        mediaPreview = popup;
+        popup.showAsDropDown(anchor, (anchor.getWidth() - width) / 2, -anchor.getHeight() - height - inset);
+        int pixels = glass.dp(150);
+        ime.mediaWorker.execute(() -> {
+            try {
+                var drawable = ime.media.animatedPreview(saved, remote, pixels);
+                ime.post(() -> {
+                    if (mediaPreview != popup) return;
+                    image.setImageDrawable(drawable);
+                    status.setText(drawable == null ? "Preview unavailable" : title);
+                    if (drawable instanceof AnimatedImageDrawable animated) animated.start();
+                });
+            } catch (java.io.IOException | RuntimeException failure) {
+                ime.post(() -> { if (mediaPreview == popup) status.setText("Preview unavailable"); });
+            }
+        });
+    }
+
+    private void dismissMediaPreview() {
+        if (mediaPreview != null) mediaPreview.dismiss();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        dismissMediaPreview();
+        super.onDetachedFromWindow();
     }
 
     private void send(MediaShelf.Favourite saved, MediaShelf.Remote remote) {

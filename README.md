@@ -41,7 +41,7 @@
 1. Install the app on Android 13 or later. Open Opaltype and tap **Enable** and turn on Opaltype in Android settings. Return to Opaltype, tap **Choose keyboard**, and select **Opaltype**.
 2. Hold the spacebar to open the language picker, choose a one-handed layout, or open keyboard settings. The corner of the spacebar shows the active language. Drag across the spacebar to move the cursor.
 3. Tap **◇** above the keys for Emoji, GIF, Clipboard, or Dictionary. In Dictionary, choose the direction, tap **Look up one word**, type a word, and tap a translation to insert it.
-4. Open **◇ → GIF**, choose **GIFs** or **Stickers**, and tap the search field to show the keys. Type a search and press the Return key. Star a result to add it to Favourites. Apps that accept the image format receive the attachment. For online results in plain text fields, tap **Insert link** above the results.
+4. Open **◇ → GIF**, choose **GIFs** or **Stickers**, and tap the search field to show the keys. Type a search and press the Return key. Hold a GIF or sticker to preview its animation, or tap to insert it. Star a result to add it to Favourites. Apps that accept the image format receive the attachment. For online results in plain text fields, tap **Insert link** above the results.
 
 ## Performance
 

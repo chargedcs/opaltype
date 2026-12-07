@@ -6,6 +6,7 @@ import android.content.SharedPreferences;
 import android.graphics.BitmapFactory;
 import android.graphics.ImageDecoder;
 import android.graphics.Bitmap;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 
 import org.json.JSONArray;
@@ -255,26 +256,38 @@ final class MediaShelf {
     }
 
     Bitmap preview(Favourite favourite, Remote remote, int pixels) throws IOException {
-        ImageDecoder.Source source;
+        var source = previewSource(favourite, remote == null ? null : remote.preview(), 768 * 1024);
+        return source == null ? null : ImageDecoder.decodeBitmap(source, previewSize(pixels));
+    }
+
+    Drawable animatedPreview(Favourite favourite, Remote remote, int pixels) throws IOException {
+        Uri uri = null;
+        if (remote != null) uri = remote.formats().getOrDefault("webp", remote.formats().get("gif"));
+        var source = previewSource(favourite, uri, MAX_BYTES);
+        return source == null ? null : ImageDecoder.decodeDrawable(source, previewSize(pixels));
+    }
+
+    private ImageDecoder.Source previewSource(Favourite favourite, Uri remote, int limit) throws IOException {
         if (favourite != null && !favourite.file().isEmpty()) {
-            source = ImageDecoder.createSource(new File(files(context), favourite.file()));
-        } else if (remote != null && remote.preview() != null) {
-            var connection = connect(remote.preview());
-            try (var input = connection.getInputStream()) {
-                byte[] bytes = input.readNBytes(786_433);
-                if (bytes.length > 786_432) throw new IOException("Preview is too large");
-                source = ImageDecoder.createSource(ByteBuffer.wrap(bytes));
-            } finally {
-                connection.disconnect();
-            }
-        } else {
-            return null;
+            return ImageDecoder.createSource(new File(files(context), favourite.file()));
         }
-        return ImageDecoder.decodeBitmap(source, (decoder, info, src) -> {
+        if (remote == null) return null;
+        var connection = connect(remote);
+        try (var input = connection.getInputStream()) {
+            byte[] bytes = input.readNBytes(limit + 1);
+            if (bytes.length > limit) throw new IOException("Preview is too large");
+            return ImageDecoder.createSource(ByteBuffer.wrap(bytes));
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    private static ImageDecoder.OnHeaderDecodedListener previewSize(int pixels) {
+        return (decoder, info, source) -> {
             int height = info.getSize().getHeight(), width = info.getSize().getWidth();
             float scale = Math.min(1f, pixels / (float) Math.max(width, height));
             decoder.setTargetSize(Math.max(1, Math.round(width*scale)), Math.max(1, Math.round(height*scale)));
-        });
+        };
     }
 
     private static JSONObject get(Uri address) throws IOException, JSONException {

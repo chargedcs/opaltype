@@ -97,6 +97,12 @@ public final class Smoke extends Instrumentation {
                 .filter(item -> item.title().equals(gif.title())).findFirst().orElseThrow();
         check(sticker.formats().containsKey("webp"), "Sticker search returns animated WebP");
         check(shelf.preview(null, gif, 96) != null, "Live thumbnail decodes on Android");
+        for (var item : java.util.List.of(gif, sticker)) {
+            var preview = shelf.animatedPreview(null, item, 96);
+            check(preview instanceof android.graphics.drawable.AnimatedImageDrawable
+                            && preview.getIntrinsicWidth() <= 96 && preview.getIntrinsicHeight() <= 96,
+                    "Live preview retains animation at its target size");
+        }
         checkTransfer(shelf, gif, "image/gif", "GIF");
         checkTransfer(shelf, sticker, "image/webp", "RIFF");
     }
