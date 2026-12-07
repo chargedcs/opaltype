@@ -366,7 +366,7 @@ public final class OpalIme extends InputMethodService {
                 });
                 var choice = candidateViews[i];
                 glass.selectionPill(choice, 6, 1);
-                int size = landscape ? 14 : 16;
+                int size = landscape ? 15 : 17;
                 choice.setTextSize(size);
                 glass.font(choice, 460, size);
                 choice.setSingleLine(true);

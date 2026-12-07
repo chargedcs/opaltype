@@ -11,17 +11,17 @@ Opaltype uses original interface code and Inter Variable. The screenshot referen
 
 These portrait measurements use the visible display width to compare captures across devices. Panel height and the bottom-row gap are measured to the bottom of the visible screen. The gap includes the emoji and dictation row and the system navigation region.
 
-| Measurement | Apple light | iOS 27 dark | Opaltype with gesture navigation |
+| Measurement | iOS 27.2.1 light | iOS 27 dark | Opaltype with gesture navigation |
 | --- | ---: | ---: | ---: |
-| Panel height | 85% | 82% | 83% |
-| Typical letter key width × height | 8.1% × 10.8% | 8.2% × 10.5% | 8.3% × 10.4% |
-| Pitch between key rows | 13.7% | 13.4% | 13.5% |
+| Panel height | 82% | 82% | 82% |
+| Typical letter key width × height | 8.3% × 10.6% | 8.2% × 10.5% | 8.3% × 10.7% |
+| Pitch between key rows | 13.4% | 13.4% | 13.5% |
 | Spacebar width | 47% | 47% | 47% |
-| Bottom of key row to screen edge | 20.0% | 17.7% | 19.6% |
+| Bottom of key row to screen edge | 17.5% | 17.7% | 17.8% |
 
-On the 720 px-wide Android emulator, the last key face ends 117 px above the gesture bar, down from 145 px in 0.1.4. Three-button navigation reserves its larger Android inset. Search reveals the same key grid beneath a panel sized to its content. The Return icon stays visible in text fields and search panels. Android still receives the editor's requested action when typing in a host field.
+On the 720 px-wide gesture-navigation emulator, the last row ends 103 px above the visible navigation line. The portrait light reference is the same iOS 27.2.1 Notes recording used for the landscape comparison. Search reveals the same key grid beneath a panel sized to its content. The Return icon stays visible in text fields and search panels. Android still receives the editor's requested action when typing in a host field. [iPhone 18 Pro recording at 1:54](https://www.youtube.com/watch?v=QY4K6IjurkE&t=114s)
 
-Across dark and light test editors, the median portrait panel tone near the suggestion row varied by 11 levels out of 255 in both themes, down from 24 in Dark and 31 in Light. In the dark reference, the median top-row glyph height is 3.8% of display width and the 123 label is 3.3%. In the matching Opaltype capture, they are 3.9% and 3.5%.
+Across dark and light test editors, the median portrait panel tone near the suggestion row varied by 11 levels out of 255 in both themes, down from 24 in Dark and 31 in Light. In the dark reference, the median top-row glyph height is 3.8% of display width and the 123 label is 3.3%. In the matching Opaltype capture, they are 3.9% and 3.3%.
 
 ## Suggestions and accents
 
@@ -33,7 +33,7 @@ An iPhone 18 Pro recording on iOS 27.2.1 shows the character preview as a detach
 
 ## Landscape keyboard
 
-In a Notes recording from an iPhone 18 Pro running iOS 27.2.1, the top letter row covers about 82% of the display width. Emoji and dictation sit in the outer gutters beside the bottom row. Opaltype centres its landscape keys and suggestion bar, puts those controls beside the bottom row, and keeps the existing portrait layout. [iPhone 18 Pro recording at 3:32](https://www.youtube.com/watch?v=QY4K6IjurkE&t=212s) · [Device and OS version](https://trevornace.com/how-to-make-your-iphone-keyboard-bigger-and-easier-to-type/)
+In a Notes recording from an iPhone 18 Pro running iOS 27.2.1, the top letter row covers about 82% of the display width. Emoji and dictation sit in the outer gutters beside the bottom row. Opaltype centres its landscape keys and suggestion bar, puts those controls beside the bottom row, and offsets the home row by half a key pitch. The landscape emulator measures 49 px-tall key faces with a 63 px row pitch at 1348 px wide. At that display width, the video reference scales to 49 px and 62 px. [iPhone 18 Pro recording at 3:32](https://www.youtube.com/watch?v=QY4K6IjurkE&t=212s) · [Device and OS version](https://trevornace.com/how-to-make-your-iphone-keyboard-bigger-and-easier-to-type/)
 
 ## Punctuation
 
@@ -53,7 +53,7 @@ As percentages of display width, the digit key height, row pitch and gap from ze
 
 Apple's current guide shows Space followed by `@` and `.` in email fields, and three equally wide keys for `.`, `/`, and `.com` in URL fields. Opaltype uses that order and keeps its Return icon for Android editor actions. Holding the period in either field offers domain suffixes including `.ca`. In URL fields, hold `123` to reach the same language menu as on the spacebar. Apple doesn't identify the iOS build in these illustrations. [Email illustration](https://docs-assets.developer.apple.com/published/8eaf47f81d952fb41f788062120af984/virtual-keyboard-email-address%402x.png) · [URL illustration](https://docs-assets.developer.apple.com/published/5392708380ddcbec254ffa07e1717d80/virtual-keyboard-url%402x.png)
 
-On the 720 px gesture-navigation emulator, the normal, email and URL key faces have the same height of 75 px and row pitch of 97 px. The bottom row ends at the same position in all three layouts.
+On the 720 px gesture-navigation emulator, the normal, email, URL and password key faces have the same height of 77 px and row pitch of 97 px. The bottom row ends at the same position across those fields.
 
 ## Numbers and punctuation layer
 
