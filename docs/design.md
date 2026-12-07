@@ -39,6 +39,12 @@ Apple's keypad references show three equal columns, compact digit rows with smal
 
 As percentages of display width, the digit key height, row pitch and gap from zero to the bottom of the screen are 12.3%, 14.0% and 19.0% in Apple's decimal-pad image. The gesture-navigation emulator measures 12.1%, 13.8% and 19.2% in the matching layout.
 
+## Email and URL fields
+
+Apple's current guide shows Space followed by `@` and `.` in email fields, and three equally wide keys for `.`, `/`, and `.com` in URL fields. Opaltype uses that order and keeps its Return icon for Android editor actions. Holding the period in either field offers domain suffixes including `.ca`. In URL fields, hold `123` to reach the same language menu as on the spacebar. Apple doesn't identify the iOS build in these illustrations. [Email illustration](https://docs-assets.developer.apple.com/published/8eaf47f81d952fb41f788062120af984/virtual-keyboard-email-address%402x.png) · [URL illustration](https://docs-assets.developer.apple.com/published/5392708380ddcbec254ffa07e1717d80/virtual-keyboard-url%402x.png)
+
+On the 720 px gesture-navigation emulator, the normal, email and URL key faces have the same height of 75 px and row pitch of 97 px. The bottom row ends at the same position in all three layouts.
+
 ## Panel motion
 
 Emoji, dictionary, GIFs and stickers open as browsing panels in place of the keys. Tapping a search field reveals the full-sized typing grid beneath it. Empty states fit the hint text. Results expand the panel upward to a scrollable limit. Done returns to the panel and keeps the current query. Returning to typing, opening the language picker, and changing the setup appearance use short fades or slides. Android's animation setting also controls these transitions.

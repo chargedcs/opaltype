@@ -311,7 +311,7 @@ public final class OpalIme extends InputMethodService {
             return;
         }
         if (privateEditor) {
-            glass.rowItem(header, glass.text("Private input", 13), 33, 1f);
+            glass.rowItem(header, glass.text("Private input", 13), 31, 1f);
             return;
         }
         inlineAction(rail ? "‹" : "◇", rail ? "Close tools" : "Open tools", .52f, () -> {
@@ -559,8 +559,10 @@ public final class OpalIme extends InputMethodService {
         int height = Math.min(options.getMeasuredHeight(), origin[1] - bounds.top - 2 * gap);
         if (height <= 0) return;
         popup.setHeight(height);
+        int left = origin[0] + (anchor.getWidth() - width) / 2;
+        left = Math.max(bounds.left + gap, Math.min(left, bounds.right - gap - width));
         languagePopup = popup;
-        popup.showAsDropDown(anchor, (anchor.getWidth() - width) / 2, -anchor.getHeight() - height - gap);
+        popup.showAsDropDown(anchor, left - origin[0], -anchor.getHeight() - height - gap);
     }
 
     private KeyButton menuAction(LinearLayout menu, PopupWindow popup, String label, boolean selected,
@@ -628,7 +630,7 @@ public final class OpalIme extends InputMethodService {
     }
 
     void character(String token) {
-        typeCharacter(uppercase() ? token.toUpperCase(Locale.ROOT) : token);
+        typeCharacter(uppercase() && !token.startsWith(".") ? token.toUpperCase(Locale.ROOT) : token);
     }
 
     void capitalCharacter(String token) {

@@ -46,6 +46,7 @@ final class KeyGrid extends LinearLayout {
     private static final String[] PHONE_LETTERS = {
         "", "", "A B C", "D E F", "G H I", "J K L", "M N O", "P Q R S", "T U V", "W X Y Z"
     };
+    private static final String DOMAIN_SUFFIXES = ".com .ca .org .net .edu";
     private static final Map<String, String> ACCENTS = Map.ofEntries(
             Map.entry("a","à â ä æ á ã å"), Map.entry("c","ç ć č"), Map.entry("e","ë é e è ê ě ẽ ē ė ę"),
             Map.entry("i","î ï í ì ī"), Map.entry("o","ô œ ö ó ò õ"), Map.entry("u","ù û ü ú ū"),
@@ -125,17 +126,28 @@ final class KeyGrid extends LinearLayout {
         }
         var bottom = row(side, 0);
         float flank = landscape ? 1.8f : 2.1f;
-        utility(bottom, symbols == 0 ? "123" : "ABC", "Letters and symbols", height, flank, ime::numbers);
-        var space = utility(bottom, "", "Space", height, landscape ? 4.75f : 4.35f, ime::space);
-        space.setTag("spacebar");
-        space.setGravity(Gravity.END | Gravity.BOTTOM);
-        space.setPaddingRelative(glass.dp(9), 0, glass.dp(9), glass.dp(4));
-        space.setIncludeFontPadding(false);
-        space.setTextSize(10);
-        space.setTextColor(glass.dark ? 0xffb3b3b3 : 0xff6d6d6d);
-        glass.font(space, 570, 14);
-        updateLanguage();
-        setupSpacebar(space);
+        int variation = kind == InputType.TYPE_CLASS_TEXT && !search && symbols == 0
+                ? inputType & InputType.TYPE_MASK_VARIATION : 0;
+        var numbers = utility(bottom, symbols == 0 ? "123" : "ABC", "Letters and symbols", height, flank, ime::numbers);
+        if (variation == InputType.TYPE_TEXT_VARIATION_URI) {
+            numbers.setOnLongClickListener(anchor -> {
+                ime.languageMenu(anchor);
+                return true;
+            });
+            float punctuation = flank * .65f;
+            ordinary(bottom, ".", height, punctuation, DOMAIN_SUFFIXES);
+            ordinary(bottom, "/", height, punctuation);
+            var domain = ordinary(bottom, ".com", height, punctuation, null);
+            domain.setTextSize(16);
+            glass.font(domain, 465, 16);
+        } else if (variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+                || variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS) {
+            spacebar(bottom, height, flank);
+            ordinary(bottom, "@", height, flank * .47f);
+            ordinary(bottom, ".", height, flank * .47f, DOMAIN_SUFFIXES);
+        } else {
+            spacebar(bottom, height, landscape ? 4.75f : 4.35f);
+        }
         enterKey(bottom, height, flank, search);
         if (landscape) {
             if (!ime.privateInput()) landscapeControls(bottom);
@@ -151,6 +163,19 @@ final class KeyGrid extends LinearLayout {
             }
         }
         updateShift();
+    }
+
+    private void spacebar(LinearLayout row, int height, float weight) {
+        var space = utility(row, "", "Space", height, weight, ime::space);
+        space.setTag("spacebar");
+        space.setGravity(Gravity.END | Gravity.BOTTOM);
+        space.setPaddingRelative(glass.dp(9), 0, glass.dp(9), glass.dp(4));
+        space.setIncludeFontPadding(false);
+        space.setTextSize(10);
+        space.setTextColor(glass.dark ? 0xffb3b3b3 : 0xff6d6d6d);
+        glass.font(space, 570, 14);
+        updateLanguage();
+        setupSpacebar(space);
     }
 
     private void layoutNumberPad(int inputType, int side, int widthDp) {
@@ -284,7 +309,7 @@ final class KeyGrid extends LinearLayout {
         int preferred = "e".equals(anchor.getTag()) ? 1 : 0;
         for (int i = 0; i < values.length; i++) {
             String value = values[i];
-            String label = ime.uppercase() ? value.toUpperCase(Locale.ROOT) : value;
+            String label = ime.uppercase() && !value.startsWith(".") ? value.toUpperCase(Locale.ROOT) : value;
             var option = glass.action(label, null, () -> {
                 popup.dismiss();
                 ime.character(label);
