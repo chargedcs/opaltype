@@ -89,7 +89,7 @@ final class KeyGrid extends LinearLayout {
         stroke.setStrokeJoin(Paint.Join.ROUND);
     }
 
-    void layoutKeys(int symbols, int inputType, int side, boolean search) {
+    void layoutKeys(int symbols, int inputType, boolean search) {
         dismissPopups();
         highlightDragTarget(null);
         letters.clear();
@@ -104,17 +104,16 @@ final class KeyGrid extends LinearLayout {
         int portraitHeight = Math.max(36, Math.min(47, Math.round(configuration.screenWidthDp * .107f)));
         int height = landscape ? 33 : portraitHeight;
         rowMargin = landscape ? 4 : portraitHeight / 8f;
-        int sidePadding = landscape ? glass.dp(4) : 0;
-        setPadding(sidePadding, 0, sidePadding, glass.dp(3));
+        setHandInset(0);
         int kind = inputType & InputType.TYPE_MASK_CLASS;
         if ((kind == InputType.TYPE_CLASS_NUMBER || kind == InputType.TYPE_CLASS_PHONE) && !search) {
-            layoutNumberPad(inputType, side, configuration.screenWidthDp);
+            layoutNumberPad(inputType, configuration.screenWidthDp);
             return;
         }
         if (kind == InputType.TYPE_CLASS_DATETIME && !search) {
             String extra = "/0:-";
             for (String digits : List.of("123", "456", "789", extra)) {
-                var row = row(side, 0);
+                var row = row(0);
                 digits.codePoints().forEach(cp -> ordinary(row, Character.toString(cp), height, 1));
                 if (digits.equals("789")) utility(row, "⌫", "Delete", height, 1, ime::delete);
                 if (digits.equals(extra)) enterKey(row, height, 1, false);
@@ -124,11 +123,11 @@ final class KeyGrid extends LinearLayout {
         characterPreviews = !ime.privateInput() && ime.prefs.getBoolean("character_preview", true);
         float modifier = landscape ? 1.3f : 1.36f;
         if (symbols == 0) {
-            var first = row(side, 0);
+            var first = row(0);
             "qwertyuiop".chars().forEach(cp -> ordinary(first, Character.toString(cp), height, 1));
-            var second = row(side, landscape ? 11 : 20);
+            var second = row(landscape ? 11 : 20);
             "asdfghjkl".chars().forEach(cp -> ordinary(second, Character.toString(cp), height, 1));
-            var third = row(side, 0);
+            var third = row(0);
             var shift = glass.action("", "Shift", ime::shift);
             shift.setTag("shift");
             shift.setOnTouchListener(this::slideShift);
@@ -139,13 +138,13 @@ final class KeyGrid extends LinearLayout {
             if (!landscape) third.addView(new View(getContext()), glass.dp(7), 1);
             utility(third, "⌫", "Delete", height, modifier, ime::delete);
         } else {
-            var first = row(side, 0);
+            var first = row(0);
             (symbols == 1 ? "1234567890" : "[]{}#%^*+=").chars()
                     .forEach(cp -> ordinary(first, Character.toString(cp), height, 1));
-            var second = row(side, 0);
+            var second = row(0);
             (symbols == 1 ? "-/:;()$&@\"" : "_\\|~<>€£¥•").chars()
                     .forEach(cp -> ordinary(second, Character.toString(cp), height, 1));
-            var third = row(side, 0);
+            var third = row(0);
             var more = utility(third, symbols == 1 ? "#+=" : "123", "More symbols", height, modifier, ime::otherSymbols);
             int toggleSize = landscape ? 12 : 14;
             more.setTextSize(toggleSize);
@@ -155,7 +154,7 @@ final class KeyGrid extends LinearLayout {
             if (!landscape) third.addView(new View(getContext()), glass.dp(7), 1);
             utility(third, "⌫", "Delete", height, modifier, ime::delete);
         }
-        var bottom = row(side, 0);
+        var bottom = row(0);
         float flank = landscape ? 1.8f : 2.1f;
         int variation = kind == InputType.TYPE_CLASS_TEXT && !search && symbols == 0
                 ? inputType & InputType.TYPE_MASK_VARIATION : 0;
@@ -184,7 +183,7 @@ final class KeyGrid extends LinearLayout {
         if (landscape) {
             if (!ime.privateInput()) landscapeControls(bottom);
         } else {
-            var controls = row(side, 5);
+            var controls = row(5);
             int top = glass.dp(4);
             controls.setPadding(controls.getPaddingLeft(), top, controls.getPaddingRight(), 0);
             controls.setMinimumHeight(glass.dp(33) + 2 * glass.dp(3) + top);
@@ -210,7 +209,7 @@ final class KeyGrid extends LinearLayout {
         setupSpacebar(space);
     }
 
-    private void layoutNumberPad(int inputType, int side, int widthDp) {
+    private void layoutNumberPad(int inputType, int widthDp) {
         boolean phone = (inputType & InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_PHONE;
         boolean pin = (inputType & InputType.TYPE_MASK_VARIATION) == InputType.TYPE_NUMBER_VARIATION_PASSWORD;
         boolean signed = !phone && !pin && (inputType & InputType.TYPE_NUMBER_FLAG_SIGNED) != 0;
@@ -220,11 +219,11 @@ final class KeyGrid extends LinearLayout {
         if (!landscape) addView(new View(getContext()), -1, glass.dp(10));
         LinearLayout keys = null;
         for (int digit = 1; digit <= 9; digit++) {
-            if (digit % 3 == 1) keys = row(side, 0);
+            if (digit % 3 == 1) keys = row(0);
             numberKey(keys, digit, height, null);
         }
 
-        var bottom = row(side, 0);
+        var bottom = row(0);
         String extra = phone ? "*" : decimal ? ime.decimalSeparator() : signed ? "-" : null;
         if (extra == null) {
             glass.rowItem(bottom, new View(getContext()), height, 1, rowMargin);
@@ -237,7 +236,7 @@ final class KeyGrid extends LinearLayout {
         String action = ime.enterLabel();
         boolean hasAction = !"↵".equals(action);
         if (!landscape || hasAction) {
-            var footer = row(side, 0);
+            var footer = row(0);
             footer.setMinimumHeight(glass.dp(landscape ? 34 : 44));
             if (hasAction) {
                 footer.setGravity(Gravity.END | Gravity.TOP);
@@ -264,12 +263,20 @@ final class KeyGrid extends LinearLayout {
         }
     }
 
-    private LinearLayout row(int side, int padding) {
+    int handInset() {
+        return getPaddingLeft() - getPaddingRight();
+    }
+
+    void setHandInset(int inset) {
+        int pad = landscape ? glass.dp(4) : 0;
+        setPadding(pad + Math.max(0, inset), 0, pad + Math.max(0, -inset), glass.dp(3));
+    }
+
+    private LinearLayout row(int padding) {
         var row = new LinearLayout(getContext());
         row.setGravity(Gravity.CENTER);
-        int outer = side == 0 ? 0 : glass.dp(51);
         int inset = glass.dp(padding) + (landscape ? ime.landscapeInset() : 0);
-        row.setPadding(inset + (side > 0 ? outer : 0), 0, inset + (side < 0 ? outer : 0), 0);
+        row.setPadding(inset, 0, inset, 0);
         addView(row, new LayoutParams(-1, -2));
         return row;
     }

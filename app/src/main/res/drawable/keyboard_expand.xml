@@ -1,0 +1,8 @@
+<!-- SPDX-License-Identifier: Unlicense -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="28dp" android:height="42dp"
+    android:viewportWidth="28" android:viewportHeight="42">
+    <path android:pathData="M10,4 L18,21 L10,38"
+        android:strokeColor="#000000" android:strokeWidth="4.5"
+        android:strokeLineCap="round" android:strokeLineJoin="round" />
+</vector>

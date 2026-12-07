@@ -32,6 +32,9 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputContentInfo;
 import android.view.inputmethod.InputMethodSubtype;
+import android.widget.FrameLayout;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.PopupWindow;
 import android.widget.ScrollView;
@@ -83,6 +86,9 @@ public final class OpalIme extends InputMethodService {
     private ClipboardManager clipboard;
     private LinearLayout root, header;
     private KeyGrid grid;
+    private FrameLayout keyArea;
+    private ImageButton restoreWidth;
+    private ValueAnimator handMotion;
     private ToolsPanel panel;
     private Language language = Language.EN;
     private Lexicon english, french;
@@ -148,6 +154,7 @@ public final class OpalIme extends InputMethodService {
 
     @Override public View onCreateInputView() {
         clearPanelMotion();
+        cancelHandMotion();
         glass = new Glass(this);
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -157,7 +164,16 @@ public final class OpalIme extends InputMethodService {
         panel = new ToolsPanel(this);
         root.addView(panel, -1, -2);
         grid = new KeyGrid(this, glass);
-        root.addView(grid, -1, -2);
+        keyArea = new FrameLayout(this);
+        keyArea.addView(grid, -1, -2);
+        restoreWidth = glass.icon(R.drawable.keyboard_expand, "Restore full-width keyboard", () -> setTypingSide(0));
+        restoreWidth.setImageTintList(android.content.res.ColorStateList.valueOf(glass.dim));
+        restoreWidth.setScaleType(ImageView.ScaleType.CENTER);
+        restoreWidth.setPadding(glass.dp(24), 0, 0, 0);
+        restoreWidth.setVisibility(View.GONE);
+        var restorePosition = new FrameLayout.LayoutParams(0, -1);
+        keyArea.addView(restoreWidth, restorePosition);
+        root.addView(keyArea, -1, -2);
         windowManager = getSystemService(WindowManager.class);
         reserveNavigationBar(windowManager.getCurrentWindowMetrics().getWindowInsets());
         root.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -250,6 +266,10 @@ public final class OpalIme extends InputMethodService {
 
     @Override public void onFinishInputView(boolean finishingInput) {
         clearPanelMotion();
+        if (handMotion != null) {
+            cancelHandMotion();
+            placeKeys(handInset());
+        }
         if (grid != null) grid.dismissPopups();
         if (languagePopup != null) languagePopup.dismiss();
         stopSpeech();
@@ -274,6 +294,7 @@ public final class OpalIme extends InputMethodService {
 
     @Override public void onDestroy() {
         clearPanelMotion();
+        cancelHandMotion();
         if (languagePopup != null) languagePopup.dismiss();
         stopSpeech();
         prefs.unregisterOnSharedPreferenceChangeListener(clipboardPreferenceListener);
@@ -380,7 +401,7 @@ public final class OpalIme extends InputMethodService {
         drawHeader();
         boolean keyboardChanged = wasOpen != panel.isOpen() || wasSearching != searching;
         if (keyboardChanged) refreshGrid();
-        animatePanel(previousHeight, keyboardChanged && grid.isShown(), true);
+        animatePanel(previousHeight, keyboardChanged && keyArea.isShown(), true);
     }
 
     private void restoreTypingKeys() {
@@ -427,8 +448,8 @@ public final class OpalIme extends InputMethodService {
                     panel.setTranslationY(offset);
                     panel.setAlpha(1f - .21f * remaining);
                     if (keysArriving) {
-                        grid.setTranslationY(glass.dp(28) * remaining);
-                        grid.setAlpha(1f - .45f * remaining);
+                        keyArea.setTranslationY(glass.dp(28) * remaining);
+                        keyArea.setAlpha(1f - .45f * remaining);
                     }
                     clip.top = Math.round(rise * remaining);
                     root.setClipBounds(clip.top > 0 ? clip : null);
@@ -452,16 +473,17 @@ public final class OpalIme extends InputMethodService {
         header.setAlpha(1f);
         panel.setTranslationY(0f);
         panel.setAlpha(1f);
-        grid.setTranslationY(0f);
-        grid.setAlpha(1f);
+        keyArea.setTranslationY(0f);
+        keyArea.setAlpha(1f);
     }
 
     void refreshGrid() {
         if (grid == null) return;
         grid.clearNumbersGesture();
         boolean search = panel.searching();
-        grid.setVisibility(!panel.isOpen() || search ? View.VISIBLE : View.GONE);
-        if (grid.getVisibility() == View.VISIBLE) layoutGrid(symbols, search);
+        keyArea.setVisibility(!panel.isOpen() || search ? View.VISIBLE : View.GONE);
+        if (keyArea.getVisibility() == View.VISIBLE) layoutGrid(symbols, search);
+        else cancelHandMotion();
     }
 
     void previewNumbers() {
@@ -470,7 +492,57 @@ public final class OpalIme extends InputMethodService {
 
     private void layoutGrid(int layoutSymbols, boolean search) {
         int inputType = editor == null ? InputType.TYPE_NULL : editor.inputType;
-        grid.layoutKeys(layoutSymbols, inputType, side, search);
+        cancelHandMotion();
+        grid.layoutKeys(layoutSymbols, inputType, search);
+        placeKeys(handInset());
+    }
+
+    private boolean portraitTyping() {
+        return getResources().getConfiguration().orientation !=
+                android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+    }
+
+    private int handInset() {
+        return portraitTyping() ? side * glass.dp(getResources().getConfiguration().screenWidthDp * .20f) : 0;
+    }
+
+    private void setTypingSide(int value) {
+        if (side == value) return;
+        side = value;
+        cancelHandMotion();
+        int inset = handInset();
+        if (!grid.isShown() || !ValueAnimator.areAnimatorsEnabled()) {
+            placeKeys(inset);
+            return;
+        }
+        grid.dismissPopups();
+        handMotion = ValueAnimator.ofInt(grid.handInset(), inset);
+        handMotion.setDuration(205);
+        handMotion.setInterpolator(GlassMotion.EASE);
+        handMotion.addUpdateListener(animator -> placeKeys((int) animator.getAnimatedValue()));
+        handMotion.start();
+    }
+
+    private void placeKeys(int inset) {
+        grid.setHandInset(inset);
+        int width = Math.abs(inset);
+        if (width < glass.dp(45)) {
+            restoreWidth.setVisibility(View.GONE);
+            return;
+        }
+        var position = (FrameLayout.LayoutParams) restoreWidth.getLayoutParams();
+        position.width = width;
+        position.gravity = inset > 0 ? Gravity.LEFT : Gravity.RIGHT;
+        position.bottomMargin = glass.dp(46);
+        restoreWidth.setLayoutParams(position);
+        restoreWidth.setRotation(inset > 0 ? 180f : 0f);
+        restoreWidth.setVisibility(View.VISIBLE);
+    }
+
+    private void cancelHandMotion() {
+        if (handMotion == null) return;
+        handMotion.cancel();
+        handMotion = null;
     }
 
     String decimalSeparator() {
@@ -539,20 +611,21 @@ public final class OpalIme extends InputMethodService {
             }
         }
 
-        var layouts = new LinearLayout(this);
-        layouts.setPadding(0, glass.dp(4), 0, glass.dp(4));
-        options.addView(layouts, -1, -2);
-        for (int value = -1; value <= 1; value++) {
-            final int position = value;
-            var choice = glass.action(value < 0 ? "Left" : value > 0 ? "Right" : "Full",
-                    value < 0 ? "Left hand" : value > 0 ? "Right hand" : "Full width", () -> {
-                popup.dismiss();
-                side = position;
-                refreshGrid();
-            });
-            choice.setSelected(side == position);
-            glass.settingsControl(choice, side == position);
-            glass.rowItem(layouts, choice, 42, 1, 0);
+        if (portraitTyping()) {
+            var layouts = new LinearLayout(this);
+            layouts.setPadding(0, glass.dp(4), 0, glass.dp(4));
+            options.addView(layouts, -1, -2);
+            for (int value = -1; value <= 1; value++) {
+                final int position = value;
+                var choice = glass.action(value < 0 ? "Left" : value > 0 ? "Right" : "Full",
+                        value < 0 ? "Left hand" : value > 0 ? "Right hand" : "Full width", () -> {
+                    popup.dismiss();
+                    setTypingSide(position);
+                });
+                choice.setSelected(side == position);
+                glass.settingsControl(choice, side == position);
+                glass.rowItem(layouts, choice, 42, 1, 0);
+            }
         }
         menuAction(options, popup, "Android keyboard picker", false, () ->
                 getSystemService(android.view.inputmethod.InputMethodManager.class).showInputMethodPicker());
