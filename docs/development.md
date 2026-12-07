@@ -50,6 +50,12 @@ Open fields for a whole number, decimal, signed decimal, numeric password and ph
 
 Hold E and slide onto é or ê before lifting. Repeat by lifting on E and then tapping the alternative. Drag away from the strip and lift to cancel. Check the edge of the keyboard in both orientations, then glide across several ordinary letter keys to confirm that fast swipes still type. With Shift off, slide from Shift to a letter. Confirm it inserts one capital and the next tap is lowercase. Try lifting outside the letters to cancel, then repeat with Caps Lock on.
 
+### Multilingual glide check
+
+With gesture navigation active, glide through H, E, L and O for `hello`. A single pass over L should be enough. Glide through C, O, L, O, U and R for `colour`. With Canadian French active, glide E, T, E for `été`. With Bangla active, glide D, U, I for `দুই`. Check that lifting inserts a word, cancel leaves the editor alone, and Delete immediately after a completed glide removes the word.
+
+The decoder keeps both the visited keys and the keys at changes in direction. Bends help rank potential words when a finger crosses extra keys between letters. On a warmed JVM, four sample lookups across the English and French assets measured 0.27 ms p95 with or without bend scoring. This measures only dictionary lookup on the development host.
+
 ### One-handed layout check
 
 In portrait, hold Space and choose Left or Right. Type a letter, switch to symbols, and tap the chevron in the opposite gutter. Confirm the keys return to full width and the editor keeps its text. Rotate while a side is selected and check that the keyboard expands in landscape and restores that side on returning to portrait. Repeat in an open tool search and in a protected field.

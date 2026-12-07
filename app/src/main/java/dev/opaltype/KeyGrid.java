@@ -19,6 +19,8 @@ import android.widget.LinearLayout;
 import android.widget.PopupWindow;
 import android.widget.TextView;
 
+import dev.opaltype.engine.GlidePath;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -44,6 +46,7 @@ final class KeyGrid extends LinearLayout {
     private final Path trail = new Path();
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final StringBuilder trace = new StringBuilder();
+    private final GlidePath glidePath = new GlidePath();
     private float downX, downY;
     private boolean beganOnLetter, gliding, candidateSearch;
     private boolean landscape;
@@ -755,6 +758,7 @@ final class KeyGrid extends LinearLayout {
                 downX = event.getX();
                 downY = event.getY();
                 trace.setLength(0);
+                glidePath.clear();
                 beganOnLetter = record(downX, downY);
                 gliding = false;
             }
@@ -786,7 +790,7 @@ final class KeyGrid extends LinearLayout {
                 event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
             if (event.getActionMasked() == MotionEvent.ACTION_UP) {
                 record(event.getX(), event.getY());
-                ime.glide(trace.toString());
+                ime.glide(trace.toString(), glidePath.turns(slop * 1.25f));
             }
             gliding = false;
             trail.reset();
@@ -819,6 +823,7 @@ final class KeyGrid extends LinearLayout {
         var key = letterAt(x, y);
         if (key == null) return false;
         char token = ((String) key.getTag()).charAt(0);
+        glidePath.add(x, y, token);
         if (trace.length() < 32 && (trace.length() == 0 || trace.charAt(trace.length()-1) != token)) {
             trace.append(token);
         }

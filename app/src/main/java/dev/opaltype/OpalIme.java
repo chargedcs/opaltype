@@ -865,10 +865,11 @@ public final class OpalIme extends InputMethodService {
         ic.sendKeyEvent(new KeyEvent(now,now,KeyEvent.ACTION_UP,code,0,state));
     }
 
-    void glide(String trace) {
+    void glide(String trace, String turns) {
         if (trace.length() < 2 || panel.isOpen()) return;
         var model = lexicon();
-        String decoded = language == Language.BN ? bangla.glide(trace) : model == null ? "" : model.glide(trace);
+        String decoded = language == Language.BN ? bangla.glide(trace, turns)
+                : model == null ? "" : model.glide(trace, turns);
         if (decoded.isEmpty()) return;
         flush(false);
         String value = language != Language.BN && uppercase() ? matchCase("A", decoded) : decoded;

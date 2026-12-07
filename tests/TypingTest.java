@@ -2,6 +2,7 @@
 package dev.opaltype;
 
 import dev.opaltype.engine.Bangla;
+import dev.opaltype.engine.GlidePath;
 import dev.opaltype.engine.Lexicon;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -30,6 +31,29 @@ public final class TypingTest {
         assert words.complete("col").equals(List.of("colour", "colours"));
         assert words.correction("cluod").equals("cloud");
         assert words.glide("bvbonjuiur").equals("bonjour");
+
+        var path = new GlidePath();
+        path.add(0, 0, 'e');
+        path.add(10, 0, 'r');
+        path.add(20, 0, 't');
+        assert path.turns(3).isEmpty();
+        path.add(10, 0, 'r');
+        path.add(0, 0, 'e');
+        assert path.turns(3).equals("ete") : path.turns(3);
+        path.clear();
+        assert path.turns(3).isEmpty();
+        assert lexicon("fr").glide("ertre", "ete").equals("été");
+
+        var english = lexicon("en");
+        assert english.glide("hgeretyo", "helo").equals("hello");
+        assert english.glide("coloiur").equals("colour");
         System.out.println("Typing engine checks passed");
+    }
+
+    private static Lexicon lexicon(String language) throws Exception {
+        try (var input = new BufferedReader(new InputStreamReader(new GZIPInputStream(
+                Files.newInputStream(Path.of("app/src/main/assets", language + ".pack"))), StandardCharsets.UTF_8))) {
+            return new Lexicon(input.lines().toList());
+        }
     }
 }

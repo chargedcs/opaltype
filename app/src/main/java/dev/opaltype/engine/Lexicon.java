@@ -96,21 +96,30 @@ public final class Lexicon {
     }
 
     public String glide(String input) {
+        return glide(input, "");
+    }
+
+    public String glide(String input, String turns) {
         String path = squeeze(input);
         if (path.length() < 2) return "";
         var words = endpoints.getOrDefault(pair(path.charAt(0), path.charAt(path.length()-1)), List.of());
-        int[] workspace = new int[(path.length()+1)*3];
+        int[] workspace = new int[(Math.max(path.length(), turns.length())+1)*3];
+        int limit = Math.max(2, path.length()/2);
+        boolean hasTurns = !turns.isEmpty();
         int best = Integer.MAX_VALUE;
         String result = "";
         for (var word : words) {
-            if (word.rank > 32_000 && best < Integer.MAX_VALUE) continue;
             String shape = word.gesture;
-            if (Math.abs(shape.length() - path.length()) > Math.max(2, path.length()/2)) continue;
-            if (shape.length() < 2) continue;
+            boolean tracedTurns = hasTurns && shape.equals(turns);
+            if (word.rank > 32_000 && best < Integer.MAX_VALUE && !tracedTurns) continue;
+            int lengthDifference = Math.abs(shape.length() - path.length());
+            if (shape.length() < 2 || (lengthDifference > limit && !tracedTurns)) continue;
             int difference = distance(shape, path, workspace);
-            if (difference > Math.max(2, path.length()/2)) continue;
-            int score = difference*5_000 + Math.abs(shape.length()-path.length())*650
-                    + Math.min(word.rank, 20_000)/8;
+            if (difference > limit && !tracedTurns) continue;
+            int score = hasTurns ? difference * 1_800 + lengthDifference * 300
+                    : difference * 5_000 + lengthDifference * 650;
+            score += Math.min(word.rank, 20_000)/8;
+            if (hasTurns && score < best && !tracedTurns) score += distance(shape, turns, workspace) * 5_000;
             if (score < best) { best = score; result = word.text; }
         }
         return result;

@@ -96,7 +96,11 @@ public final class Bangla {
     }
 
     public String glide(String trace) {
-        String decoded = glideWords.glide(trace);
+        return glide(trace, "");
+    }
+
+    public String glide(String trace, String turns) {
+        String decoded = glideWords.glide(trace, turns);
         return decoded.isEmpty() ? "" : candidates(decoded).get(0);
     }
 
