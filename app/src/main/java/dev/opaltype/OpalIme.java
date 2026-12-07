@@ -617,8 +617,15 @@ public final class OpalIme extends InputMethodService {
     }
 
     void character(String token) {
+        typeCharacter(uppercase() ? token.toUpperCase(Locale.ROOT) : token);
+    }
+
+    void capitalCharacter(String token) {
+        typeCharacter(token.toUpperCase(Locale.ROOT));
+    }
+
+    private void typeCharacter(String text) {
         feedback();
-        String text = uppercase() ? token.toUpperCase(Locale.ROOT) : token;
         if (panel.searching()) {
             panel.append(text);
             consumeShift();

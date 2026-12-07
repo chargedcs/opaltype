@@ -35,6 +35,8 @@ final class KeyGrid extends LinearLayout {
     private float downX, downY;
     private boolean beganOnLetter, gliding, candidateSearch;
     private boolean landscape;
+    private TextView shiftTarget;
+    private boolean shiftSwiping;
     private float rowMargin;
     private final int slop;
     private static final Map<String, String> ACCENTS = Map.ofEntries(
@@ -60,6 +62,7 @@ final class KeyGrid extends LinearLayout {
 
     void layoutKeys(int symbols, int kind, int side, boolean search) {
         dismissAlternates();
+        highlightShiftTarget(null);
         letters.clear();
         removeAllViews();
         candidateSearch = search;
@@ -92,6 +95,7 @@ final class KeyGrid extends LinearLayout {
             var third = row(side, 0);
             var shift = glass.action("", "Shift", ime::shift);
             shift.setTag("shift");
+            shift.setOnTouchListener(this::slideShift);
             glass.styleKey(shift, false, false);
             float modifier = landscape ? 1.3f : 1.36f;
             glass.rowItem(third, shift, height, modifier, rowMargin);
@@ -370,6 +374,39 @@ final class KeyGrid extends LinearLayout {
         }
     }
 
+    private boolean slideShift(View shift, MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_CANCEL) {
+            shiftSwiping = false;
+            highlightShiftTarget(null);
+        } else if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP) {
+            float x = event.getX();
+            float y = event.getY();
+            shiftSwiping |= x < -slop || x >= shift.getWidth() + slop
+                    || y < -slop || y >= shift.getHeight() + slop;
+            if (!shiftSwiping) return false;
+            shift.setPressed(false);
+            shift.getDrawingRect(bounds);
+            offsetDescendantRectToMyCoords(shift, bounds);
+            var target = letterAt(bounds.left + x, bounds.top + y);
+            if (action == MotionEvent.ACTION_UP) {
+                highlightShiftTarget(null);
+                if (target != null) ime.capitalCharacter((String) target.getTag());
+            } else {
+                highlightShiftTarget(target);
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private void highlightShiftTarget(TextView key) {
+        if (shiftTarget == key) return;
+        if (shiftTarget != null) shiftTarget.setPressed(false);
+        shiftTarget = key;
+        if (key != null) key.setPressed(true);
+    }
+
     private void setupSpacebar(KeyButton space) {
         space.setOnLongClickListener(view -> {
             ime.languageMenu(view);
@@ -485,18 +522,23 @@ final class KeyGrid extends LinearLayout {
         record(event.getX(), event.getY());
     }
 
-    private boolean record(float x, float y) {
+    private TextView letterAt(float x, float y) {
         for (var key : letters) {
             key.getDrawingRect(bounds);
             offsetDescendantRectToMyCoords(key, bounds);
-            if (!bounds.contains((int)x, (int)y)) continue;
-            char token = ((String) key.getTag()).charAt(0);
-            if (trace.length() < 32 && (trace.length() == 0 || trace.charAt(trace.length()-1) != token)) {
-                trace.append(token);
-            }
-            return true;
+            if (bounds.contains((int) x, (int) y)) return key;
         }
-        return false;
+        return null;
+    }
+
+    private boolean record(float x, float y) {
+        var key = letterAt(x, y);
+        if (key == null) return false;
+        char token = ((String) key.getTag()).charAt(0);
+        if (trace.length() < 32 && (trace.length() == 0 || trace.charAt(trace.length()-1) != token)) {
+            trace.append(token);
+        }
+        return true;
     }
 
     @Override protected void dispatchDraw(Canvas canvas) {

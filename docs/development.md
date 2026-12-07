@@ -44,7 +44,7 @@ On Android 13 (API 33), the keyboard renders behind the system's gesture-bar ins
 
 ### Accent gesture check
 
-Hold E and slide onto é or ê before lifting. Repeat by lifting on E and then tapping the alternative. Drag away from the strip and lift to cancel. Check the edge of the keyboard in both orientations, then glide across several ordinary letter keys to confirm that fast swipes still type.
+Hold E and slide onto é or ê before lifting. Repeat by lifting on E and then tapping the alternative. Drag away from the strip and lift to cancel. Check the edge of the keyboard in both orientations, then glide across several ordinary letter keys to confirm that fast swipes still type. With Shift off, slide from Shift to a letter. Confirm it inserts one capital and the next tap is lowercase. Try lifting outside the letters to cancel, then repeat with Caps Lock on.
 
 ### Dictation regression check
 
