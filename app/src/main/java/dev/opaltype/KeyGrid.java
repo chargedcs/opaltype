@@ -33,6 +33,11 @@ final class KeyGrid extends LinearLayout {
     private final Rect bounds = new Rect();
     private final Rect numbersBounds = new Rect();
     private final int[] optionOrigin = new int[2];
+    private PopupWindow characterPopup;
+    private TextView characterLabel, characterAnchor;
+    private boolean characterPreviews;
+    private final Runnable showCharacter = this::showCharacterPreview;
+    private final Runnable closeCharacter = this::closeCharacterPreview;
     private PopupWindow alternatePopup;
     private View alternateAnchor;
     private boolean movedFromAnchor;
@@ -85,12 +90,13 @@ final class KeyGrid extends LinearLayout {
     }
 
     void layoutKeys(int symbols, int inputType, int side, boolean search) {
-        dismissAlternates();
+        dismissPopups();
         highlightDragTarget(null);
         letters.clear();
         numberChoices.clear();
         numbersKey = null;
         microphone = null;
+        characterPreviews = false;
         removeAllViews();
         candidateSearch = search;
         var configuration = getResources().getConfiguration();
@@ -115,6 +121,7 @@ final class KeyGrid extends LinearLayout {
             }
             return;
         }
+        characterPreviews = !ime.privateInput() && ime.prefs.getBoolean("character_preview", true);
         float modifier = landscape ? 1.3f : 1.36f;
         if (symbols == 0) {
             var first = row(side, 0);
@@ -308,16 +315,91 @@ final class KeyGrid extends LinearLayout {
         glass.styleKey(key, false, false);
         if (letter) letters.add(key);
         if (numbersPreview) numberChoices.add(key);
-        if (alternates != null) {
-            key.setOnLongClickListener(anchor -> showAlternates(anchor, alternates));
-            key.setOnTouchListener(this::slideAlternate);
-        }
+        if (alternates != null) key.setOnLongClickListener(anchor -> showAlternates(anchor, alternates));
+        if (characterPreviews && token.length() == 1) key.setOnTouchListener(this::trackCharacterPreview);
+        else if (alternates != null) key.setOnTouchListener(this::slideAlternate);
         glass.rowItem(row, key, height, weight, rowMargin);
         return key;
     }
 
+    private boolean trackCharacterPreview(View key, MotionEvent event) {
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN -> {
+                if (alternatePopup == null) {
+                    removeCallbacks(closeCharacter);
+                    removeCallbacks(showCharacter);
+                    characterAnchor = (TextView) key;
+                    postOnAnimation(showCharacter);
+                }
+            }
+            case MotionEvent.ACTION_MOVE -> {
+                if (key == characterAnchor && (event.getX() < -slop || event.getX() >= key.getWidth() + slop
+                        || event.getY() < -slop || event.getY() >= key.getHeight() + slop)) {
+                    hideCharacterPreview();
+                }
+            }
+            case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (key == characterAnchor) hideCharacterPreview();
+            }
+            default -> { }
+        }
+        return slideAlternate(key, event);
+    }
+
+    private void showCharacterPreview() {
+        var key = characterAnchor;
+        if (key == null || !key.isPressed() || !key.isAttachedToWindow()) return;
+        if (characterPopup == null) {
+            characterLabel = glass.text("", 33);
+            glass.font(characterLabel, 465, landscape ? 26 : 34);
+            characterLabel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            characterLabel.setBackground(glass.characterPreviewFace());
+            characterPopup = new PopupWindow(characterLabel, 0, 0, false);
+            characterPopup.setTouchable(false);
+            characterPopup.setAnimationStyle(0);
+            characterPopup.setInputMethodMode(PopupWindow.INPUT_METHOD_NOT_NEEDED);
+            characterPopup.setIsLaidOutInScreen(true);
+            characterPopup.setIsClippedToScreen(true);
+        }
+        int height = Math.round(key.getHeight() * (landscape ? 1.97f : 1.57f));
+        int width = Math.round(key.getHeight() * (landscape ? 2.4f : 1.39f));
+        float size = key.getTextSize() * (landscape ? 1.8f : 1.6f);
+        if (characterLabel.getTextSize() != size) {
+            characterLabel.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size);
+        }
+        characterLabel.setText(key.getText());
+        key.getWindowVisibleDisplayFrame(bounds);
+        key.getLocationOnScreen(optionOrigin);
+        int left = optionOrigin[0] + (key.getWidth() - width) / 2;
+        left = Math.max(bounds.left, Math.min(left, bounds.right - width));
+        int top = Math.max(bounds.top, optionOrigin[1] - height - glass.dp(3));
+        if (characterPopup.isShowing()) characterPopup.update(left, top, width, height);
+        else {
+            characterPopup.setWidth(width);
+            characterPopup.setHeight(height);
+            characterPopup.showAtLocation(this, Gravity.TOP | Gravity.LEFT, left, top);
+        }
+        characterLabel.setVisibility(View.VISIBLE);
+    }
+
+    private void hideCharacterPreview() {
+        characterAnchor = null;
+        removeCallbacks(showCharacter);
+        if (characterPopup == null || !characterPopup.isShowing()) return;
+        characterLabel.setVisibility(View.INVISIBLE);
+        // Keep the small window attached across fast taps.
+        postDelayed(closeCharacter, 240);
+    }
+
+    private void closeCharacterPreview() {
+        characterAnchor = null;
+        removeCallbacks(showCharacter);
+        removeCallbacks(closeCharacter);
+        if (characterPopup != null) characterPopup.dismiss();
+    }
+
     private boolean showAlternates(View anchor, String alternates) {
-        dismissAlternates();
+        dismissPopups();
         var options = new LinearLayout(getContext());
         options.setAccessibilityPaneTitle("Key alternatives");
         int padding = glass.dp(6);
@@ -376,7 +458,7 @@ final class KeyGrid extends LinearLayout {
             case MotionEvent.ACTION_UP -> {
                 if (movedFromAnchor) {
                     var selected = highlightAlternate(event);
-                    if (selected == null) dismissAlternates();
+                    if (selected == null) dismissPopups();
                     else selected.performClick();
                 } else {
                     alternateAnchor = null;
@@ -384,7 +466,7 @@ final class KeyGrid extends LinearLayout {
                     alternatePopup.update();
                 }
             }
-            case MotionEvent.ACTION_CANCEL -> dismissAlternates();
+            case MotionEvent.ACTION_CANCEL -> dismissPopups();
             default -> { }
         }
         return false;
@@ -406,12 +488,13 @@ final class KeyGrid extends LinearLayout {
         return selected;
     }
 
-    void dismissAlternates() {
+    void dismissPopups() {
+        closeCharacterPreview();
         if (alternatePopup != null) alternatePopup.dismiss();
     }
 
     @Override protected void onDetachedFromWindow() {
-        dismissAlternates();
+        dismissPopups();
         clearNumbersGesture();
         super.onDetachedFromWindow();
     }

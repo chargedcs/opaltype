@@ -250,7 +250,7 @@ public final class OpalIme extends InputMethodService {
 
     @Override public void onFinishInputView(boolean finishingInput) {
         clearPanelMotion();
-        if (grid != null) grid.dismissAlternates();
+        if (grid != null) grid.dismissPopups();
         if (languagePopup != null) languagePopup.dismiss();
         stopSpeech();
         restoreTypingKeys();
@@ -312,7 +312,7 @@ public final class OpalIme extends InputMethodService {
             return;
         }
         if (privateEditor) {
-            glass.rowItem(header, glass.text("Private input", 13), 31, 1f);
+            glass.rowItem(header, new View(this), 31, 1f);
             return;
         }
         inlineAction(rail ? "‹" : "◇", rail ? "Close tools" : "Open tools", .52f, () -> {

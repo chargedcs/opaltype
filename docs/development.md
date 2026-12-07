@@ -81,6 +81,10 @@ Typing computes prefix completions once on the main thread and checks spelling o
 
 The final build and lint passed for debug and release. An Android keyboard check verified `porikkha` → `পরীক্ষা`, selection of the second candidate `বউ` for `boi`, and gliding `dui` → `দুই`. Cuttlefish verified typing in three languages, an English glide, composition across hide/show, and translations inserted in both directions. The smoke runner checked the bundled emoji, local GIF import and Android content-URI readback, and saved references with a fixture. Live KLIPY requests need an API key. Dictation depends on a compatible on-device recognizer. Physical-device latency remains unmeasured.
 
+In a separate 84-tap Cuttlefish run, `gfxinfo` reported 12 ms p95 frame time with previews on and off. The preview window increased the frame count from 169 to 337. This comparison measures rendering with synthetic taps.
+
+With Character preview enabled, hold a letter without alternates and verify the enlarged glyph appears above the key in both orientations. Then hold E and select an accent. Confirm that glide, cancelled touches, password entry and switching Character preview off clear or suppress the preview without shifting the keys.
+
 ## Signing and releases
 
 Keep the release signing key outside the repository and use the same key for updates. Increment `versionCode` for each release and commit the version and source before packaging.

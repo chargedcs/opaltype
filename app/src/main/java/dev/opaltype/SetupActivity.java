@@ -114,6 +114,7 @@ public final class SetupActivity extends Activity {
         var typing = section("Typing");
         toggle(typing, "Haptic feedback", "haptics", true);
         toggle(typing, "Key clicks", "sound", false);
+        toggle(typing, "Character preview", "character_preview", true);
         toggle(typing, "Automatic correction", "autocorrect", true);
         toggle(typing, "Glide typing", "glide", true);
         toggle(typing, "Clipboard history", "clipboard", false);

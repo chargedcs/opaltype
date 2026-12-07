@@ -95,6 +95,10 @@ final class Glass {
         return 0xff000000 | level*0x010101;
     }
 
+    GradientDrawable characterPreviewFace() {
+        return keyFace(dark ? 0xff454545 : 0xffffffff, dark ? 0xff4c4c4c : 0xffe8e8e8, 13.5f);
+    }
+
     GradientDrawable popupFace() {
         var face = new GradientDrawable();
         face.setColor(dark ? 0xfa262626 : 0xfaf9f9f9);
