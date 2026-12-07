@@ -33,6 +33,12 @@ The iPhone guide's E-key capture shows a continuous surface with one highlighted
 
 In a Notes recording from an iPhone 18 Pro running iOS 27.2.1, the top letter row covers about 82% of the display width. Emoji and dictation sit in the outer gutters beside the bottom row. Opaltype centres its landscape keys and suggestion bar, puts those controls beside the bottom row, and keeps the existing portrait layout. [iPhone 18 Pro recording at 3:32](https://www.youtube.com/watch?v=QY4K6IjurkE&t=212s) · [Device and OS version](https://trevornace.com/how-to-make-your-iphone-keyboard-bigger-and-easier-to-type/)
 
+## Number keypad
+
+Apple's keypad references show three equal columns, compact digit rows with small telephone letters, and Delete to the right of zero. Opaltype uses those proportions and leaves the decimal and delete controls on its neutral surface. The area above the keys stays clear. Android actions such as Next and Done appear below the keys when an editor requests them. [Apple's virtual keyboard reference](https://developer.apple.com/design/human-interface-guidelines/virtual-keyboards)
+
+As percentages of display width, the digit key height, row pitch and gap from zero to the bottom of the screen are 12.3%, 14.0% and 19.0% in Apple's decimal-pad image. The gesture-navigation emulator measures 12.1%, 13.8% and 19.2% in the matching layout.
+
 ## Panel motion
 
 Emoji, dictionary, GIFs and stickers open as browsing panels in place of the keys. Tapping a search field reveals the full-sized typing grid beneath it. Empty states fit the hint text. Results expand the panel upward to a scrollable limit. Done returns to the panel and keeps the current query. Returning to typing, opening the language picker, and changing the setup appearance use short fades or slides. Android's animation setting also controls these transitions.

@@ -297,6 +297,11 @@ public final class OpalIme extends InputMethodService {
         header.setPadding(inset, 0, inset, 0);
         header.removeAllViews();
         candidateViews = null;
+        int editorClass = editor == null ? InputType.TYPE_NULL : editor.inputType & InputType.TYPE_MASK_CLASS;
+        boolean numberPad = !panel.isOpen()
+                && (editorClass == InputType.TYPE_CLASS_NUMBER || editorClass == InputType.TYPE_CLASS_PHONE);
+        header.setVisibility(numberPad ? View.GONE : View.VISIBLE);
+        if (numberPad) return;
         if (panel.isOpen()) {
             inlineAction("‹  Keys", "Return to typing", 1f, () -> panel.open(ToolsPanel.Mode.NONE));
             var title = glass.text(panel.title(), 16);
@@ -455,9 +460,15 @@ public final class OpalIme extends InputMethodService {
         boolean search = panel.searching();
         grid.setVisibility(!panel.isOpen() || search ? View.VISIBLE : View.GONE);
         if (grid.getVisibility() == View.VISIBLE) {
-            int kind = editor == null ? 0 : editor.inputType & InputType.TYPE_MASK_CLASS;
-            grid.layoutKeys(symbols, kind, side, search);
+            int inputType = editor == null ? InputType.TYPE_NULL : editor.inputType;
+            grid.layoutKeys(symbols, inputType, side, search);
         }
+    }
+
+    String decimalSeparator() {
+        var hints = editor == null ? null : editor.hintLocales;
+        if (hints == null || hints.isEmpty()) return ".";
+        return android.icu.text.DecimalFormatSymbols.getInstance(hints.get(0)).getDecimalSeparatorString();
     }
 
     boolean uppercase() { return shifted || locked; }

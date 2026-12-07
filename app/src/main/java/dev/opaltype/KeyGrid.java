@@ -5,6 +5,10 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Rect;
+import android.text.InputType;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.RelativeSizeSpan;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -39,6 +43,9 @@ final class KeyGrid extends LinearLayout {
     private boolean shiftSwiping;
     private float rowMargin;
     private final int slop;
+    private static final String[] PHONE_LETTERS = {
+        "", "", "A B C", "D E F", "G H I", "J K L", "M N O", "P Q R S", "T U V", "W X Y Z"
+    };
     private static final Map<String, String> ACCENTS = Map.ofEntries(
             Map.entry("a","à â ä æ á ã å"), Map.entry("c","ç ć č"), Map.entry("e","ë é e è ê ě ẽ ē ė ę"),
             Map.entry("i","î ï í ì ī"), Map.entry("o","ô œ ö ó ò õ"), Map.entry("u","ù û ü ú ū"),
@@ -60,7 +67,7 @@ final class KeyGrid extends LinearLayout {
         stroke.setStrokeJoin(Paint.Join.ROUND);
     }
 
-    void layoutKeys(int symbols, int kind, int side, boolean search) {
+    void layoutKeys(int symbols, int inputType, int side, boolean search) {
         dismissAlternates();
         highlightShiftTarget(null);
         letters.clear();
@@ -73,12 +80,13 @@ final class KeyGrid extends LinearLayout {
         rowMargin = landscape ? 4 : portraitHeight / 8f;
         int sidePadding = landscape ? glass.dp(4) : 0;
         setPadding(sidePadding, 0, sidePadding, glass.dp(3));
-        if (kind != android.text.InputType.TYPE_CLASS_TEXT && kind != 0 && !search) {
-            String extra = switch (kind) {
-                case android.text.InputType.TYPE_CLASS_PHONE -> "*0#+";
-                case android.text.InputType.TYPE_CLASS_DATETIME -> "/0:-";
-                default -> "-0.";
-            };
+        int kind = inputType & InputType.TYPE_MASK_CLASS;
+        if ((kind == InputType.TYPE_CLASS_NUMBER || kind == InputType.TYPE_CLASS_PHONE) && !search) {
+            layoutNumberPad(inputType, side, configuration.screenWidthDp);
+            return;
+        }
+        if (kind == InputType.TYPE_CLASS_DATETIME && !search) {
+            String extra = "/0:-";
             for (String digits : List.of("123", "456", "789", extra)) {
                 var row = row(side, 0);
                 digits.codePoints().forEach(cp -> ordinary(row, Character.toString(cp), height, 1));
@@ -145,6 +153,60 @@ final class KeyGrid extends LinearLayout {
         updateShift();
     }
 
+    private void layoutNumberPad(int inputType, int side, int widthDp) {
+        boolean phone = (inputType & InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_PHONE;
+        boolean pin = (inputType & InputType.TYPE_MASK_VARIATION) == InputType.TYPE_NUMBER_VARIATION_PASSWORD;
+        boolean signed = !phone && !pin && (inputType & InputType.TYPE_NUMBER_FLAG_SIGNED) != 0;
+        boolean decimal = !phone && !pin && (inputType & InputType.TYPE_NUMBER_FLAG_DECIMAL) != 0;
+        int height = landscape ? 36 : Math.max(42, Math.min(51, Math.round(widthDp * .124f)));
+        rowMargin = landscape ? 2 : 3;
+        if (!landscape) addView(new View(getContext()), -1, glass.dp(10));
+        LinearLayout keys = null;
+        for (int digit = 1; digit <= 9; digit++) {
+            if (digit % 3 == 1) keys = row(side, 0);
+            numberKey(keys, digit, height, null);
+        }
+
+        var bottom = row(side, 0);
+        String extra = phone ? "*" : decimal ? ime.decimalSeparator() : signed ? "-" : null;
+        if (extra == null) {
+            glass.rowItem(bottom, new View(getContext()), height, 1, rowMargin);
+        } else {
+            String alternates = phone ? "#" : signed ? (decimal ? "- +" : "+") : null;
+            glass.settingsControl(ordinary(bottom, extra, height, 1, alternates), false);
+        }
+        numberKey(bottom, 0, height, phone ? "+" : null);
+        glass.settingsControl(utility(bottom, "⌫", "Delete", height, 1, ime::delete), false);
+        String action = ime.enterLabel();
+        boolean hasAction = !"↵".equals(action);
+        if (!landscape || hasAction) {
+            var footer = row(side, 0);
+            footer.setMinimumHeight(glass.dp(landscape ? 34 : 44));
+            if (hasAction) {
+                footer.setGravity(Gravity.END | Gravity.TOP);
+                var button = glass.action(action, null, ime::enter);
+                button.setPadding(glass.dp(14), 0, glass.dp(14), 0);
+                glass.settingsControl(button, false);
+                footer.addView(button, -2, glass.dp(34));
+            }
+        }
+    }
+
+    private void numberKey(LinearLayout row, int digit, int height, String alternates) {
+        String token = Integer.toString(digit);
+        var key = ordinary(row, token, height, 1, alternates);
+        key.setContentDescription(token);
+        key.setIncludeFontPadding(false);
+        key.setTextSize(landscape ? 17 : 23);
+        String letters = PHONE_LETTERS[digit];
+        if (!letters.isEmpty()) {
+            var label = new SpannableString(token + "\n" + letters);
+            label.setSpan(new RelativeSizeSpan(.39f), token.length() + 1,
+                    label.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            key.setText(label);
+        }
+    }
+
     private LinearLayout row(int side, int padding) {
         var row = new LinearLayout(getContext());
         row.setGravity(Gravity.CENTER);
@@ -177,6 +239,10 @@ final class KeyGrid extends LinearLayout {
     }
 
     private void ordinary(LinearLayout row, String token, int height, float weight) {
+        ordinary(row, token, height, weight, ACCENTS.get(token));
+    }
+
+    private KeyButton ordinary(LinearLayout row, String token, int height, float weight, String alternates) {
         var key = glass.action(token, null, () -> ime.character(token));
         boolean letter = token.length() == 1 && token.charAt(0) >= 'a' && token.charAt(0) <= 'z';
         styleLegend(key, letter);
@@ -184,12 +250,12 @@ final class KeyGrid extends LinearLayout {
         key.setTag(token);
         glass.styleKey(key, false, false);
         if (letter) letters.add(key);
-        String alternates = ACCENTS.get(token);
         if (alternates != null) {
             key.setOnLongClickListener(anchor -> showAlternates(anchor, alternates));
             key.setOnTouchListener(this::slideAlternate);
         }
         glass.rowItem(row, key, height, weight, rowMargin);
+        return key;
     }
 
     private boolean showAlternates(View anchor, String alternates) {

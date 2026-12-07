@@ -42,6 +42,10 @@ Enable the keyboard on an Android 13+ device or emulator. Open a normal input fi
 
 On Android 13 (API 33), the keyboard renders behind the system's gesture-bar inset so the platform and Opaltype do not both reserve space for it. The API 33 emulator passed the app smoke suite, including live GIF and sticker transfers. The gesture bar was visible in both orientations.
 
+### Number keypad check
+
+Open fields for a whole number, decimal, signed decimal, numeric password and phone number. Use the editor's requested decimal separator. Hold the separator in a signed decimal field for the signs. In phone fields hold the asterisk for # or 0 for +. Verify that Delete works and that a requested Go or Next action still reaches the editor.
+
 ### Accent gesture check
 
 Hold E and slide onto é or ê before lifting. Repeat by lifting on E and then tapping the alternative. Drag away from the strip and lift to cancel. Check the edge of the keyboard in both orientations, then glide across several ordinary letter keys to confirm that fast swipes still type. With Shift off, slide from Shift to a letter. Confirm it inserts one capital and the next tap is lowercase. Try lifting outside the letters to cancel, then repeat with Caps Lock on.
