@@ -457,12 +457,19 @@ public final class OpalIme extends InputMethodService {
 
     void refreshGrid() {
         if (grid == null) return;
+        grid.clearNumbersGesture();
         boolean search = panel.searching();
         grid.setVisibility(!panel.isOpen() || search ? View.VISIBLE : View.GONE);
-        if (grid.getVisibility() == View.VISIBLE) {
-            int inputType = editor == null ? InputType.TYPE_NULL : editor.inputType;
-            grid.layoutKeys(symbols, inputType, side, search);
-        }
+        if (grid.getVisibility() == View.VISIBLE) layoutGrid(symbols, search);
+    }
+
+    void previewNumbers() {
+        layoutGrid(1, panel.searching());
+    }
+
+    private void layoutGrid(int layoutSymbols, boolean search) {
+        int inputType = editor == null ? InputType.TYPE_NULL : editor.inputType;
+        grid.layoutKeys(layoutSymbols, inputType, side, search);
     }
 
     String decimalSeparator() {

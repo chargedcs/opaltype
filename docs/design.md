@@ -45,6 +45,12 @@ Apple's current guide shows Space followed by `@` and `.` in email fields, and t
 
 On the 720 px gesture-navigation emulator, the normal, email and URL key faces have the same height of 75 px and row pitch of 97 px. The bottom row ends at the same position in all three layouts.
 
+## Numbers and punctuation layer
+
+This layer keeps the same key height and row positions as the alphabet. The second row puts punctuation such as slash, colon and semicolon above the five wider punctuation keys in the third row. Apple's current guide shows these positions without identifying the iOS build. [Apple illustration](https://docs-assets.developer.apple.com/published/916933140730b2db67f8004991c558aa/virtual-keyboard-numbers-and-punctuation%402x.png)
+
+On the 720 px gesture-navigation emulator, the five third-row punctuation keys occupy 12.1% to 12.2% of display width each. They occupy 12.3% to 12.5% each in the Apple illustration.
+
 ## Panel motion
 
 Emoji, dictionary, GIFs and stickers open as browsing panels in place of the keys. Tapping a search field reveals the full-sized typing grid beneath it. Empty states fit the hint text. Results expand the panel upward to a scrollable limit. Done returns to the panel and keeps the current query. Returning to typing, opening the language picker, and changing the setup appearance use short fades or slides. Android's animation setting also controls these transitions.

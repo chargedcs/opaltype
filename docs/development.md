@@ -50,6 +50,10 @@ Open fields for a whole number, decimal, signed decimal, numeric password and ph
 
 Hold E and slide onto é or ê before lifting. Repeat by lifting on E and then tapping the alternative. Drag away from the strip and lift to cancel. Check the edge of the keyboard in both orientations, then glide across several ordinary letter keys to confirm that fast swipes still type. With Shift off, slide from Shift to a letter. Confirm it inserts one capital and the next tap is lowercase. Try lifting outside the letters to cancel, then repeat with Caps Lock on.
 
+### Number and punctuation gesture check
+
+Hold `123`, slide to a digit or punctuation mark, and lift to insert it and return to letters. Try a quick slide, an interrupted touch, a lift off the keys, and a tap on `123` to keep the symbols open. In a URL field, start moving before the language menu opens. A stationary hold in that field still opens the language menu. Repeat the slide in a tool search field to check the character lands in its query.
+
 ### Dictation regression check
 
 Use a device with an on-device speech recognizer and the appropriate language models. Grant microphone access in Opaltype settings. Dictate into a plain editor, then into a GIF search field and confirm the transcript stays in that field. Switch languages while the mic is active and confirm the previous session ends without inserting a transcript. Focus a password field and confirm the mic is hidden.

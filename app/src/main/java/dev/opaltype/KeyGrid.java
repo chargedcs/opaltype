@@ -28,7 +28,9 @@ final class KeyGrid extends LinearLayout {
     private final OpalIme ime;
     private final Glass glass;
     private final ArrayList<TextView> letters = new ArrayList<>();
+    private final ArrayList<TextView> numberChoices = new ArrayList<>();
     private final Rect bounds = new Rect();
+    private final Rect numbersBounds = new Rect();
     private final int[] optionOrigin = new int[2];
     private PopupWindow alternatePopup;
     private View alternateAnchor;
@@ -39,8 +41,20 @@ final class KeyGrid extends LinearLayout {
     private float downX, downY;
     private boolean beganOnLetter, gliding, candidateSearch;
     private boolean landscape;
-    private TextView shiftTarget;
+    private TextView dragTarget;
     private boolean shiftSwiping;
+    private KeyButton numbersKey, numbersAnchor;
+    private boolean numbersPreview, numbersDragged;
+    private final Runnable holdNumbers = () -> {
+        if (numbersAnchor == null) return;
+        if (numbersAnchor.isLongClickable()) {
+            var anchor = numbersAnchor;
+            clearNumbersGesture();
+            anchor.performLongClick();
+        } else {
+            previewNumbers();
+        }
+    };
     private float rowMargin;
     private final int slop;
     private static final String[] PHONE_LETTERS = {
@@ -70,8 +84,10 @@ final class KeyGrid extends LinearLayout {
 
     void layoutKeys(int symbols, int inputType, int side, boolean search) {
         dismissAlternates();
-        highlightShiftTarget(null);
+        highlightDragTarget(null);
         letters.clear();
+        numberChoices.clear();
+        numbersKey = null;
         removeAllViews();
         candidateSearch = search;
         var configuration = getResources().getConfiguration();
@@ -96,6 +112,7 @@ final class KeyGrid extends LinearLayout {
             }
             return;
         }
+        float modifier = landscape ? 1.3f : 1.36f;
         if (symbols == 0) {
             var first = row(side, 0);
             "qwertyuiop".chars().forEach(cp -> ordinary(first, Character.toString(cp), height, 1));
@@ -106,7 +123,6 @@ final class KeyGrid extends LinearLayout {
             shift.setTag("shift");
             shift.setOnTouchListener(this::slideShift);
             glass.styleKey(shift, false, false);
-            float modifier = landscape ? 1.3f : 1.36f;
             glass.rowItem(third, shift, height, modifier, rowMargin);
             if (!landscape) third.addView(new View(getContext()), glass.dp(7), 1);
             "zxcvbnm".chars().forEach(cp -> ordinary(third, Character.toString(cp), height, 1));
@@ -117,18 +133,24 @@ final class KeyGrid extends LinearLayout {
             (symbols == 1 ? "1234567890" : "[]{}#%^*+=").chars()
                     .forEach(cp -> ordinary(first, Character.toString(cp), height, 1));
             var second = row(side, 0);
-            (symbols == 1 ? "@#$/&-+()\"" : "_\\|~<>€£¥•").chars()
+            (symbols == 1 ? "-/:;()$&@\"" : "_\\|~<>€£¥•").chars()
                     .forEach(cp -> ordinary(second, Character.toString(cp), height, 1));
             var third = row(side, 0);
-            utility(third, symbols == 1 ? "#+=" : "123", "More symbols", height, 1.7f, ime::otherSymbols);
-            for (var symbol : List.of(",", ".", "?", "!", "'", ":")) ordinary(third, symbol, height, 1);
-            utility(third, "⌫", "Delete", height, 1.7f, ime::delete);
+            var more = utility(third, symbols == 1 ? "#+=" : "123", "More symbols", height, modifier, ime::otherSymbols);
+            int toggleSize = landscape ? 12 : 14;
+            more.setTextSize(toggleSize);
+            glass.font(more, 500, toggleSize);
+            if (!landscape) third.addView(new View(getContext()), glass.dp(7), 1);
+            for (var symbol : List.of(".", ",", "?", "!", "'")) ordinary(third, symbol, height, 1.45f);
+            if (!landscape) third.addView(new View(getContext()), glass.dp(7), 1);
+            utility(third, "⌫", "Delete", height, modifier, ime::delete);
         }
         var bottom = row(side, 0);
         float flank = landscape ? 1.8f : 2.1f;
         int variation = kind == InputType.TYPE_CLASS_TEXT && !search && symbols == 0
                 ? inputType & InputType.TYPE_MASK_VARIATION : 0;
         var numbers = utility(bottom, symbols == 0 ? "123" : "ABC", "Letters and symbols", height, flank, ime::numbers);
+        if (symbols == 0) numbersKey = numbers;
         if (variation == InputType.TYPE_TEXT_VARIATION_URI) {
             numbers.setOnLongClickListener(anchor -> {
                 ime.languageMenu(anchor);
@@ -275,6 +297,7 @@ final class KeyGrid extends LinearLayout {
         key.setTag(token);
         glass.styleKey(key, false, false);
         if (letter) letters.add(key);
+        if (numbersPreview) numberChoices.add(key);
         if (alternates != null) {
             key.setOnLongClickListener(anchor -> showAlternates(anchor, alternates));
             key.setOnTouchListener(this::slideAlternate);
@@ -379,6 +402,7 @@ final class KeyGrid extends LinearLayout {
 
     @Override protected void onDetachedFromWindow() {
         dismissAlternates();
+        clearNumbersGesture();
         super.onDetachedFromWindow();
     }
 
@@ -469,7 +493,7 @@ final class KeyGrid extends LinearLayout {
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_CANCEL) {
             shiftSwiping = false;
-            highlightShiftTarget(null);
+            highlightDragTarget(null);
         } else if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP) {
             float x = event.getX();
             float y = event.getY();
@@ -481,20 +505,20 @@ final class KeyGrid extends LinearLayout {
             offsetDescendantRectToMyCoords(shift, bounds);
             var target = letterAt(bounds.left + x, bounds.top + y);
             if (action == MotionEvent.ACTION_UP) {
-                highlightShiftTarget(null);
+                highlightDragTarget(null);
                 if (target != null) ime.capitalCharacter((String) target.getTag());
             } else {
-                highlightShiftTarget(target);
+                highlightDragTarget(target);
             }
             return true;
         }
         return false;
     }
 
-    private void highlightShiftTarget(TextView key) {
-        if (shiftTarget == key) return;
-        if (shiftTarget != null) shiftTarget.setPressed(false);
-        shiftTarget = key;
+    private void highlightDragTarget(TextView key) {
+        if (dragTarget == key) return;
+        if (dragTarget != null) dragTarget.setPressed(false);
+        dragTarget = key;
         if (key != null) key.setPressed(true);
     }
 
@@ -559,6 +583,71 @@ final class KeyGrid extends LinearLayout {
         });
     }
 
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        int action = event.getActionMasked();
+        int x = (int) event.getX(), y = (int) event.getY();
+        if (action == MotionEvent.ACTION_DOWN && numbersKey != null) {
+            numbersKey.getDrawingRect(numbersBounds);
+            offsetDescendantRectToMyCoords(numbersKey, numbersBounds);
+            if (numbersBounds.contains(x, y)) {
+                numbersBounds.inset(-slop, -slop);
+                numbersAnchor = numbersKey;
+                numbersAnchor.setPressed(true);
+                int delay = numbersAnchor.isLongClickable() ? ViewConfiguration.getLongPressTimeout() : 160;
+                postDelayed(holdNumbers, delay);
+                return true;
+            }
+        }
+        if (numbersAnchor == null) return super.dispatchTouchEvent(event);
+
+        switch (action) {
+            case MotionEvent.ACTION_MOVE -> {
+                if (!numbersBounds.contains(x, y)) {
+                    numbersDragged = true;
+                    previewNumbers();
+                }
+                if (numbersPreview) highlightDragTarget(keyAt(numberChoices, x, y));
+            }
+            case MotionEvent.ACTION_UP -> {
+                var anchor = numbersAnchor;
+                boolean tap = !numbersDragged && numbersBounds.contains(x, y);
+                boolean restore = numbersPreview;
+                var choice = numbersDragged ? keyAt(numberChoices, x, y) : null;
+                clearNumbersGesture();
+                if (tap) anchor.performClick();
+                else {
+                    if (choice != null) choice.performClick();
+                    if (restore) ime.refreshGrid();
+                }
+            }
+            case MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
+                boolean restore = numbersPreview;
+                clearNumbersGesture();
+                if (restore) ime.refreshGrid();
+            }
+            default -> { }
+        }
+        return true;
+    }
+
+    private void previewNumbers() {
+        if (numbersPreview) return;
+        removeCallbacks(holdNumbers);
+        numbersAnchor.setPressed(false);
+        numbersPreview = true;
+        ime.previewNumbers();
+    }
+
+    void clearNumbersGesture() {
+        if (numbersAnchor == null) return;
+        removeCallbacks(holdNumbers);
+        numbersAnchor.setPressed(false);
+        numbersAnchor = null;
+        numbersPreview = false;
+        numbersDragged = false;
+        highlightDragTarget(null);
+    }
+
     @Override public boolean onInterceptTouchEvent(MotionEvent event) {
         if (alternateAnchor != null || candidateSearch || letters.isEmpty() || !ime.glideEnabled()) return false;
         switch (event.getActionMasked()) {
@@ -614,10 +703,14 @@ final class KeyGrid extends LinearLayout {
     }
 
     private TextView letterAt(float x, float y) {
-        for (var key : letters) {
+        return keyAt(letters, (int) x, (int) y);
+    }
+
+    private TextView keyAt(ArrayList<TextView> keys, int x, int y) {
+        for (var key : keys) {
             key.getDrawingRect(bounds);
             offsetDescendantRectToMyCoords(key, bounds);
-            if (bounds.contains((int) x, (int) y)) return key;
+            if (bounds.contains(x, y)) return key;
         }
         return null;
     }
