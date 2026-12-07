@@ -42,6 +42,10 @@ Enable the keyboard on an Android 13+ device or emulator. Open a normal input fi
 
 Opaltype 0.1.25 passed the smoke suite on Android 13 (API 33), including live GIF and sticker transfers. With gesture navigation at 720 × 1348 and 280 dpi, plain, email, URL and password fields each had 77 px key faces at a 97 px pitch. In landscape, the regular, email and URL layouts measured 49 px at a 63 px pitch. The password header stayed blank and the editor received literal keystrokes. The Android 13 system gave the IME an 84 px navigation frame for the gesture line and system controls. The matched Android 37 emulator gave it 42 px, so the keyboard on Android 13 sits higher by the system's extra allowance. [Android navigation-frame source](https://android.googlesource.com/platform/frameworks/base/+/0a8f3dd2a8f47fee05a7cd499b42117bbae9a656/services/core/java/com/android/server/wm/DisplayPolicy.java)
 
+### Emoji picker check
+
+Open emoji in portrait and landscape with gesture navigation. Swipe through a category, then search for `thumbs`. Hold the thumbs-up result and slide to a skin tone. Check that the editor receives one Unicode emoji and that returning to the result shows the selected tone. Repeat by lifting on the emoji and tapping a tone in the popup. Check that an accented letter still opens its own choices.
+
 ### Number keypad check
 
 Open fields for a whole number, decimal, signed decimal, numeric password and phone number. Use the editor's requested decimal separator. Hold the separator in a signed decimal field for the signs. In phone fields hold the asterisk for # or 0 for +. Verify that Delete works and that a requested Go or Next action still reaches the editor.

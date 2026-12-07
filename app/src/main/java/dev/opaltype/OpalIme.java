@@ -393,6 +393,7 @@ public final class OpalIme extends InputMethodService {
         clearPanelMotion();
         change.run();
         boolean searching = panel.searching();
+        if (wasOpen) grid.dismissPopups();
         if (wasSearching != searching) {
             if (searching) {
                 typingKeys = new TypingKeys(symbols, shifted, locked, shiftTime);
@@ -1260,6 +1261,11 @@ public final class OpalIme extends InputMethodService {
 
     void openEmoji() {
         if (!privateEditor) panel.openEmoji();
+    }
+
+    void bindEmojiAlternates(KeyButton button, List<KeyboardData.Emoji> choices,
+                             java.util.function.Consumer<String> choose) {
+        grid.bindEmojiAlternates(button, choices, choose);
     }
 
     boolean privateInput() { return privateEditor; }

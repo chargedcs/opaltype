@@ -32,7 +32,7 @@
 - **Canadian English and French.** Local suggestions use Canadian English spellings and French vocabulary with a Canadian overlay. Hold the spacebar to switch between languages.
 - **Phonetic Bangla.** Type `porikkha` to compose `পরীক্ষা`, or glide in Bangla mode. Tap an alternative spelling or press space to accept the first candidate.
 - **Dictionary.** Look up a word in English or French and tap a translation to insert it. FreeDict data ships with the app for offline use.
-- **Emoji and clipboard.** Swipe through Unicode emoji, jump to a category, or search. The picker keeps recent selections and stays open for multiple emoji. Optional clipboard history keeps up to 20 snippets in memory. It skips clips marked sensitive and clips copied while a protected field is active.
+- **Emoji and clipboard.** Swipe through Unicode emoji, jump to a category, or search. The picker keeps recent selections and stays open for multiple emoji. Hold an emoji with skin tones, then slide to choose one. Optional clipboard history keeps up to 20 snippets in memory. It skips clips marked sensitive and clips copied while a protected field is active.
 - **GIFs and stickers.** Search built-in Noto reactions in English or French with no API key. Imports and favourited Noto reactions work offline. Set a KLIPY key to search its wider catalogue. KLIPY favourites also appear locally and reload by ID when connected.
 - **Dictation.** Tap the mic to start on-device speech recognition. Keep typing while the mic is active. If a supported language model is missing, Opaltype asks Android to download it. Tap the mic again once the model is ready. Punctuation, capitalization and language availability depend on your Android speech service.
 

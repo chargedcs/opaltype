@@ -36,6 +36,7 @@ final class ToolsPanel extends LinearLayout {
     private final LinearLayout emojiFooter;
     private final View finishEmojiSearch;
     private List<KeyboardData.Emoji> emojiMatches = List.of();
+    private Map<String, List<KeyboardData.Emoji>> emojiTones = Map.of();
     private int emojiShown;
     private PopupWindow mediaPreview;
     private final StringBuilder query = new StringBuilder();
@@ -282,7 +283,7 @@ final class ToolsPanel extends LinearLayout {
         emojiCategories.setVisibility(showingEmoji() && !searching ? VISIBLE : GONE);
         emojiFooter.setVisibility(showingEmoji() && !searching ? VISIBLE : GONE);
         String hint = switch (mode) {
-            case MEDIA -> stickers ? "Search stickers" : "Search GIFs";
+            case MEDIA -> ime.media.configured() ? "Search KLIPY" : stickers ? "Search stickers" : "Search GIFs";
             case DICTIONARY -> "Look up one word";
             default -> "Search emoji";
         };
@@ -361,6 +362,7 @@ final class ToolsPanel extends LinearLayout {
             if (request != version) return;
             try {
                 var items = ime.data.emoji();
+                var tones = ime.data.emojiSkinTones();
                 var filtered = new ArrayList<KeyboardData.Emoji>();
                 var font = new android.graphics.Paint();
                 if (search.isEmpty() && group.equals("Recent")) {
@@ -374,12 +376,27 @@ final class ToolsPanel extends LinearLayout {
                     for (var item : items) {
                         boolean match = search.isEmpty() ? item.group().equals(group)
                                 : item.name().toLowerCase(Locale.ROOT).contains(search);
-                        if (match && font.hasGlyph(item.symbol())) filtered.add(item);
+                        if (!match || !font.hasGlyph(item.symbol())) continue;
+                        var choices = tones.get(item.symbol());
+                        if (choices == null) {
+                            filtered.add(item);
+                            continue;
+                        }
+                        var base = choices.get(0);
+                        if (item.equals(base)) {
+                            String preferred = ime.prefs.getString("emoji_tone:" + base.symbol(), base.symbol());
+                            filtered.add(choices.stream()
+                                    .filter(choice -> choice.symbol().equals(preferred) && font.hasGlyph(preferred))
+                                    .findFirst().orElse(base));
+                        } else if (!search.isEmpty() && !base.name().contains(search)) {
+                            filtered.add(item);
+                        }
                     }
                 }
                 ime.post(() -> {
                     if (request != version) return;
                     emojiMatches = filtered;
+                    emojiTones = tones;
                     ime.transitionResults(this::renderEmojiGrid);
                 });
             } catch (java.io.IOException exception) {
@@ -433,12 +450,27 @@ final class ToolsPanel extends LinearLayout {
             column.setOrientation(VERTICAL);
             emojiColumns.addView(column, width, -1);
             for (int i = 0; i < rows && emojiShown < end; i++) {
-                var item = emojiMatches.get(emojiShown++);
+                int index = emojiShown++;
+                var item = emojiMatches.get(index);
                 var button = glass.action(item.symbol(), item.name(), () -> {
-                    if (request == version) pickEmoji(item.symbol());
+                    if (request == version) pickEmoji(emojiMatches.get(index).symbol());
                 });
                 button.setTypeface(android.graphics.Typeface.DEFAULT);
                 button.setFontVariationSettings(null);
+                var choices = emojiTones.getOrDefault(item.symbol(), List.of()).stream()
+                        .filter(choice -> button.getPaint().hasGlyph(choice.symbol()))
+                        .collect(java.util.stream.Collectors.toList());
+                if (choices.size() > 1) {
+                    ime.bindEmojiAlternates(button, choices, symbol -> {
+                        if (request != version) return;
+                        var selection = choices.stream().filter(choice -> choice.symbol().equals(symbol))
+                                .findFirst().orElse(item);
+                        emojiMatches.set(index, selection);
+                        button.setText(selection.symbol());
+                        button.setContentDescription(selection.name());
+                        pickEmoji(selection.symbol());
+                    });
+                }
                 button.setTextSize(height == glass.dp(26) ? 19 : 26);
                 button.setIncludeFontPadding(false);
                 glass.settingsControl(button, false);
@@ -452,7 +484,14 @@ final class ToolsPanel extends LinearLayout {
         recentEmoji.remove(symbol);
         recentEmoji.add(0, symbol);
         if (recentEmoji.size() > 32) recentEmoji.remove(32);
-        ime.prefs.edit().putString("emoji_recents", String.join("\t", recentEmoji)).apply();
+        var changes = ime.prefs.edit().putString("emoji_recents", String.join("\t", recentEmoji));
+        var choices = emojiTones.get(symbol);
+        if (choices != null) {
+            String base = choices.get(0).symbol();
+            if (base.equals(symbol)) changes.remove("emoji_tone:" + base);
+            else changes.putString("emoji_tone:" + base, symbol);
+        }
+        changes.apply();
         ime.insertFromPanel(symbol, false);
         if (searching) toggleSearch();
         else if (emojiGroup.equals("Recent")) render();

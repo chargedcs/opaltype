@@ -414,15 +414,35 @@ final class KeyGrid extends LinearLayout {
     }
 
     private boolean showAlternates(View anchor, String alternates) {
+        var labels = java.util.Arrays.stream(alternates.split(" "))
+                .map(value -> ime.uppercase() && !value.startsWith(".") ? value.toUpperCase(Locale.ROOT) : value)
+                .collect(java.util.stream.Collectors.toList());
+        int preferred = "e".equals(anchor.getTag()) ? 1 : 0;
+        return showAlternates(anchor, labels, null, preferred, alternates.contains(" .") ? 48 : 40, ime::character);
+    }
+
+    void bindEmojiAlternates(KeyButton button, List<KeyboardData.Emoji> choices,
+                             java.util.function.Consumer<String> choose) {
+        button.setOnLongClickListener(anchor -> {
+            var symbols = choices.stream().map(KeyboardData.Emoji::symbol).collect(java.util.stream.Collectors.toList());
+            var descriptions = choices.stream().map(KeyboardData.Emoji::name).collect(java.util.stream.Collectors.toList());
+            boolean opened = showAlternates(anchor, symbols, descriptions, Math.max(0, symbols.indexOf(button.getText().toString())), 43, choose);
+            if (opened) anchor.getParent().requestDisallowInterceptTouchEvent(true);
+            return opened;
+        });
+        button.setOnTouchListener(this::slideAlternate);
+    }
+
+    private boolean showAlternates(View anchor, List<String> labels, List<String> descriptions, int preferred,
+                                   int cellWidthDp, java.util.function.Consumer<String> choose) {
         dismissPopups();
         var options = new LinearLayout(getContext());
-        options.setAccessibilityPaneTitle("Key alternatives");
+        boolean emoji = descriptions != null;
+        options.setAccessibilityPaneTitle(emoji ? "Emoji skin tones" : "Key alternatives");
         int padding = glass.dp(6);
         options.setPadding(padding, padding, padding, padding);
-        var values = alternates.split(" ");
         anchor.getWindowVisibleDisplayFrame(bounds);
-        int cellWidth = glass.dp(alternates.contains(" .") ? 48 : 40);
-        int width = Math.min(cellWidth * values.length + 2 * padding, bounds.width() - 2 * padding);
+        int width = Math.min(glass.dp(cellWidthDp) * labels.size() + 2 * padding, bounds.width() - 2 * padding);
         if (width <= 0) return false;
         int cellHeight = landscape ? 39 : 55;
         int height = glass.dp(cellHeight) + 2 * padding;
@@ -436,17 +456,18 @@ final class KeyGrid extends LinearLayout {
             alternatePopup = null;
             alternateAnchor = null;
         });
-        int preferred = "e".equals(anchor.getTag()) ? 1 : 0;
-        for (int i = 0; i < values.length; i++) {
-            String value = values[i];
-            String label = ime.uppercase() && !value.startsWith(".") ? value.toUpperCase(Locale.ROOT) : value;
-            var option = glass.action(label, null, () -> {
+        for (int i = 0; i < labels.size(); i++) {
+            String label = labels.get(i);
+            var option = glass.action(label, emoji ? descriptions.get(i) : null, () -> {
                 popup.dismiss();
-                ime.character(label);
+                choose.accept(label);
             });
-            int size = label.length() > 1 ? 14 : landscape ? 19 : 23;
+            int size = emoji ? 24 : label.length() > 1 ? 14 : landscape ? 19 : 23;
             option.setTextSize(size);
-            glass.font(option, 465, size);
+            if (emoji) {
+                option.setTypeface(android.graphics.Typeface.DEFAULT);
+                option.setFontVariationSettings(null);
+            } else glass.font(option, 465, size);
             glass.selectionPill(option, 1, 4);
             option.setSelected(i == preferred);
             options.addView(option, new LinearLayout.LayoutParams(0, glass.dp(cellHeight), 1));
@@ -455,7 +476,7 @@ final class KeyGrid extends LinearLayout {
         alternateAnchor = anchor.isPressed() ? anchor : null;
         movedFromAnchor = false;
         anchor.getLocationOnScreen(optionOrigin);
-        int target = padding + Math.round((preferred + .5f) * (width - 2 * padding) / values.length);
+        int target = padding + Math.round((preferred + .5f) * (width - 2 * padding) / labels.size());
         int left = optionOrigin[0] + anchor.getWidth() / 2 - target;
         left = Math.max(bounds.left + padding, Math.min(left, bounds.right - padding - width));
         popup.showAsDropDown(anchor, left - optionOrigin[0], -anchor.getHeight() - height - padding);

@@ -23,6 +23,7 @@ final class KeyboardData {
     private final Context context;
     private final Map<String, Map<String, List<Translation>>> dictionaries = new HashMap<>();
     private List<Emoji> emoji;
+    private Map<String, List<Emoji>> skinTones;
     KeyboardData(Context context) { this.context = context; }
 
     Lexicon lexicon(String locale) throws IOException {
@@ -69,6 +70,41 @@ final class KeyboardData {
             emoji = rows;
         }
         return emoji;
+    }
+
+    Map<String, List<Emoji>> emojiSkinTones() throws IOException {
+        if (skinTones != null) return skinTones;
+        var items = emoji();
+        var bases = new HashMap<String, Emoji>();
+        for (var item : items) {
+            if (item.symbol().codePoints().noneMatch(KeyboardData::skinTone)) {
+                bases.put(withoutTone(item.symbol()), item);
+            }
+        }
+        var groups = new HashMap<String, List<Emoji>>();
+        for (var item : items) {
+            // Mixed-tone sequences stay individually available in the grid.
+            if (item.symbol().codePoints().filter(KeyboardData::skinTone).count() != 1) continue;
+            var base = bases.get(withoutTone(item.symbol()));
+            if (base != null) {
+                groups.computeIfAbsent(base.symbol(), ignored -> new ArrayList<>(List.of(base))).add(item);
+            }
+        }
+        var bySymbol = new HashMap<String, List<Emoji>>();
+        for (var choices : groups.values()) {
+            var group = List.copyOf(choices);
+            for (var choice : group) bySymbol.put(choice.symbol(), group);
+        }
+        skinTones = Map.copyOf(bySymbol);
+        return skinTones;
+    }
+
+    private static boolean skinTone(int cp) { return cp >= 0x1f3fb && cp <= 0x1f3ff; }
+
+    private static String withoutTone(String symbol) {
+        var base = new StringBuilder(symbol.length());
+        symbol.codePoints().filter(cp -> cp != 0xfe0f && !skinTone(cp)).forEach(base::appendCodePoint);
+        return base.toString();
     }
 
     private BufferedReader read(String name) throws IOException {

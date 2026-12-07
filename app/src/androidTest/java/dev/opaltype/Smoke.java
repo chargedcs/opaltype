@@ -44,6 +44,14 @@ public final class Smoke extends Instrumentation {
         check(data.translate(true, "chat").stream().anyMatch(item -> item.text().equals("cat")),
                 "French → English dictionary entry");
         check(data.emoji().stream().anyMatch(item -> item.symbol().equals("🇨🇦")), "Unicode emoji asset");
+        var tones = data.emojiSkinTones();
+        var thumbs = tones.get("👍");
+        check(thumbs.stream().map(KeyboardData.Emoji::symbol).collect(java.util.stream.Collectors.toList())
+                        .equals(java.util.List.of("👍", "👍🏻", "👍🏼", "👍🏽", "👍🏾", "👍🏿")),
+                "Thumbs up groups all five skin tones");
+        check(tones.get("👍🏽") == thumbs, "A selected tone opens the same choices");
+        check(!tones.containsKey("😀") && !tones.containsKey("🫱🏻‍🫲🏼"),
+                "Ordinary and mixed-tone emoji stay individually available");
     }
 
     private void checkBangla() throws Exception {
