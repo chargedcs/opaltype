@@ -59,6 +59,8 @@ Use a disposable Android profile.
 
 Run the smoke command with `-e onlineMedia true` on a disposable profile without a KLIPY key to exercise live Noto GIF and WebP downloads, Android content-URI delivery, attribution and saved-byte readback. The built-in catalogue indexes 75 reactions from Google’s [Animated Noto Emoji](https://googlefonts.github.io/noto-emoji-animation/) with English and French search terms. A live emulator check also restored a starred GIF after restarting Opaltype in airplane mode.
 
+A separate Android editor advertising GIF and WebP received and decoded both live Noto formats as animated attachments. To repeat the manual check, search for `laugh` from a rich-text editor and insert Tears of joy from each tab. Repeat in a plain-text editor. The link action should appear above the results, and selecting another result should replace that action. Tap the link and confirm that the field receives the HTTPS URL.
+
 The optional KLIPY integration uses its published search, posts, and register-share API. Use an API key enabled for GIF and sticker search. Full-resolution files stream on demand. Submitted media search uses the provider's high content filter. [KLIPY API docs](https://docs.klipy.com/) · [API terms](https://klipy.com/support/api-terms)
 
 ## Performance and verification

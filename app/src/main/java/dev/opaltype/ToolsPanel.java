@@ -504,10 +504,15 @@ final class ToolsPanel extends LinearLayout {
             if (remote != null) trackShare(remote);
             open(Mode.NONE);
         } else if (remote != null && remote.link() != null) {
-            var source = remote;
-            result("Insert link to " + source.title(), () -> {
-                ime.insertFromPanel(source.link().toString());
-                trackShare(source);
+            ime.transitionResults(() -> {
+                var previous = results.findViewWithTag("mediaLink");
+                if (previous != null) results.removeView(previous);
+                var link = result("Insert link to " + remote.title(), () -> {
+                    ime.insertFromPanel(remote.link().toString());
+                    trackShare(remote);
+                }, 0);
+                link.setTag("mediaLink");
+                scroll.scrollTo(0, 0);
             });
             ime.toast("This text field cannot attach that image. You can insert its link.");
         } else {
@@ -541,6 +546,10 @@ final class ToolsPanel extends LinearLayout {
     }
 
     private void result(String label, Runnable action) {
+        result(label, action, -1);
+    }
+
+    private KeyButton result(String label, Runnable action, int position) {
         var item = glass.action(label, null, action);
         item.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         item.setPadding(glass.dp(12),0,glass.dp(12),0);
@@ -548,7 +557,8 @@ final class ToolsPanel extends LinearLayout {
         item.setEllipsize(TextUtils.TruncateAt.END);
         var params = new LayoutParams(-1, glass.dp(41));
         params.setMargins(glass.dp(2),glass.dp(2),glass.dp(2),glass.dp(2));
-        results.addView(item, params);
+        results.addView(item, position, params);
+        return item;
     }
 
     private void error(String status) {
