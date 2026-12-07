@@ -19,7 +19,7 @@ These portrait measurements use the visible display width to compare captures ac
 | Spacebar width | 47% | 47% | 47% |
 | Bottom of key row to screen edge | 17.5% | 17.7% | 17.8% |
 
-On the 720 px-wide gesture-navigation emulator, the last row ends 103 px above the visible navigation line. The portrait light reference is the same iOS 27.2.1 Notes recording used for the landscape comparison. Search reveals the same key grid beneath a panel sized to its content. The Return icon stays visible in text fields and search panels. Android still receives the editor's requested action when typing in a host field. [iPhone 18 Pro recording at 1:54](https://www.youtube.com/watch?v=QY4K6IjurkE&t=114s)
+On the 720 px-wide Android 37 emulator with gesture navigation, the last row ends 103 px above the visible navigation line. The portrait light reference is the same iOS 27.2.1 Notes recording used for the landscape comparison. Search reveals the same key grid beneath a panel sized to its content. The Return icon stays visible in text fields and search panels. Android still receives the editor's requested action when typing in a host field. [iPhone 18 Pro recording at 1:54](https://www.youtube.com/watch?v=QY4K6IjurkE&t=114s)
 
 Across dark and light test editors, the median portrait panel tone near the suggestion row varied by 11 levels out of 255 in both themes, down from 24 in Dark and 31 in Light. In the dark reference, the median top-row glyph height is 3.8% of display width and the 123 label is 3.3%. In the matching Opaltype capture, they are 3.9% and 3.3%.
 

@@ -40,7 +40,7 @@ adb shell am instrument -w dev.opaltype.test/dev.opaltype.Smoke
 
 Enable the keyboard on an Android 13+ device or emulator. Open a normal input field, a password field, and an editor that advertises GIF or image support. Exercise language switching, candidate replacement, long-press accents, typing into the password field, emoji, dictionary in both directions, import and delete, favourite restoration, dictation, and clipboard clearing. For rendering and key latency, measure frame times after repeated typing and gliding in light and dark mode. Keep test input fictional.
 
-On Android 13 (API 33), the keyboard renders behind the system's gesture-bar inset so the platform and Opaltype do not both reserve space for it. The API 33 emulator passed the app smoke suite, including live GIF and sticker transfers. The gesture bar was visible in both orientations.
+Opaltype 0.1.25 passed the smoke suite on Android 13 (API 33), including live GIF and sticker transfers. With gesture navigation at 720 × 1348 and 280 dpi, plain, email, URL and password fields each had 77 px key faces at a 97 px pitch. In landscape, the regular, email and URL layouts measured 49 px at a 63 px pitch. The password header stayed blank and the editor received literal keystrokes. The Android 13 system gave the IME an 84 px navigation frame for the gesture line and system controls. The matched Android 37 emulator gave it 42 px, so the keyboard on Android 13 sits higher by the system's extra allowance. [Android navigation-frame source](https://android.googlesource.com/platform/frameworks/base/+/0a8f3dd2a8f47fee05a7cd499b42117bbae9a656/services/core/java/com/android/server/wm/DisplayPolicy.java)
 
 ### Number keypad check
 
@@ -97,6 +97,8 @@ The final build and lint passed for debug and release. An Android keyboard check
 
 In a separate 84-tap Cuttlefish run, `gfxinfo` reported 12 ms p95 frame time with previews on and off. The preview window increased the frame count from 169 to 337. This comparison measures rendering with synthetic taps.
 
+On Android 13, an external test editor timed receipt of each expected text update from the timestamp of the injected key release. Three 80-key runs of `Help help …`, after ten warm-up keystrokes per run, measured 1 ms median, 5–6 ms p95 and 18 ms maximum. Each tap held the key for 60 ms before release. The measurement includes IME and editor dispatch and excludes display rendering. The emulator used two vCPUs and SwiftShader.
+
 With Character preview enabled, hold a letter without alternates and verify the enlarged glyph appears above the key in both orientations. Then hold E and select an accent. Confirm that glide, cancelled touches, password entry and switching Character preview off clear or suppress the preview without shifting the keys.
 
 ## Signing and releases
@@ -112,3 +114,5 @@ scripts/package-release.sh /path/to/opaltype-release.p12 opaltype
 The versioned directory under `build/releases/` contains the aligned and verified APK, the source archive for the same commit, and `SHA256SUMS`. Publish all three files together so the original dictionary sources accompany the APK. The helper prints the APK signing certificate fingerprint and writes checksums for both artifacts.
 
 From the release directory, run `sha256sum -c SHA256SUMS` or `shasum -a 256 -c SHA256SUMS`. Install the signed APK in a disposable Android profile and test upgrading from the previous APK signed with the same key. Switching from a debug preview with a different key requires a fresh installation.
+
+The 0.1.24 to 0.1.25 upgrade check used a disposable signing key. Both source archives matched the commits that built the APKs. After the upgrade, Dark mode remained selected. An imported GIF and a starred Noto GIF both appeared in Favourites and decoded as animations in a receiving editor while the device was offline.
