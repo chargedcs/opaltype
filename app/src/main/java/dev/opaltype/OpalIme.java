@@ -93,7 +93,8 @@ public final class OpalIme extends InputMethodService {
     private String glideWord = "";
     private int symbols, side, selectionStart = -1, selectionEnd = -1;
     private boolean compositionAcknowledged;
-    private int session, queryRevision;
+    private int session;
+    private volatile int queryRevision;
     private long shiftTime, spaceTime;
     private String correctedFrom = "", correctedTo = "";
     private TextView[] candidateViews;
@@ -886,20 +887,20 @@ public final class OpalIme extends InputMethodService {
             var top = new ArrayList<String>();
             top.add(raw);
             if (model != null) {
-                for (var word : model.complete(raw)) {
+                var completions = model.complete(raw);
+                for (var word : completions) {
                     String output = matchCase(raw, word);
                     if (!top.contains(output)) top.add(output);
+                    if (top.size() == 3) break;
                 }
                 pendingSuggestions = () -> languageWorker.execute(() -> {
-                    String correction = model.correction(raw);
-                    var options = model.suggestions(raw);
+                    if (revision != queryRevision) return;
+                    String correction = matchCase(raw, model.correction(raw));
                     main.post(() -> {
-                        if (revision != queryRevision) return;
+                        if (revision != queryRevision || correction.equals(raw)) return;
                         predictionInput = raw;
                         predictionCorrection = correction;
-                        var matching = new ArrayList<String>(3);
-                        for (var word : options) matching.add(matchCase(raw, word));
-                        candidates = matching;
+                        if (completions.isEmpty()) candidates = List.of(raw, correction);
                         renderCandidates();
                     });
                 });
@@ -916,7 +917,7 @@ public final class OpalIme extends InputMethodService {
         String replacement = prefs.getString("replace:" + raw.toLowerCase(Locale.ROOT), null);
         if (replacement == null && raw.equalsIgnoreCase("omw")) replacement = "On my way!";
         if (replacement == null && predictionInput.equals(raw)) {
-            replacement = matchCase(raw, predictionCorrection);
+            replacement = predictionCorrection;
         }
         return raw.equals(replacement) ? null : replacement;
     }

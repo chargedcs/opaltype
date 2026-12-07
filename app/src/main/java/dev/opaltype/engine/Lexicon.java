@@ -7,7 +7,6 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.regex.Pattern;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -115,18 +114,6 @@ public final class Lexicon {
             if (score < best) { best = score; result = word.text; }
         }
         return result;
-    }
-
-    public List<String> suggestions(String input) {
-        if (input.isEmpty()) return List.of();
-        String lower = input.toLowerCase(Locale.ROOT);
-        var result = new LinkedHashSet<String>();
-        result.add(input);
-        var exact = complete(lower);
-        if (exact.isEmpty()) result.add(correction(input));
-        result.addAll(exact);
-        var list = new ArrayList<>(result);
-        return list.subList(0, Math.min(3, list.size()));
     }
 
     public static String fold(String text) {
