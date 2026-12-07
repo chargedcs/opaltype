@@ -63,7 +63,11 @@ On the 720 px gesture-navigation emulator, the five third-row punctuation keys o
 
 ## Dictation
 
-Apple’s iOS 27 guide keeps the letter keys visible during dictation and describes automatic punctuation in supported languages. Opaltype keeps the keys and suggestion strip in place during dictation. In its search panels, recognized words appear as a draft inside the search box until the recognizer returns the final result. Normal text fields request capitalization and punctuation from Android’s recognizer when supported. [Apple’s iOS 27 dictation guide](https://support.apple.com/guide/iphone/dictate-text-iph2c0651d2/27/ios/27)
+Apple’s iOS 27 guide keeps the letter keys visible during dictation and describes automatic punctuation in supported languages. Opaltype keeps the keys and suggestion strip in place during dictation. In its search panels, recognized words appear as a draft inside the search box until the recognizer returns the final result. Normal text fields request capitalization and punctuation from Android’s recognizer when supported. If a supported offline model is missing, the mic tap requests it from Android and dictation stays idle until another tap. [Apple’s iOS 27 dictation guide](https://support.apple.com/guide/iphone/dictate-text-iph2c0651d2/27/ios/27)
+
+## Emoji picker
+
+Apple’s iPhone guide shows a search field above an unboxed four-row emoji grid, with category shortcuts and the switch back to letters beneath the grid. The iOS 27 guide confirms horizontal swiping and bottom category shortcuts. The guide’s illustrated capture does not identify its exact OS build. Opaltype uses Android’s emoji font and its own category symbols. Its four portrait rows are spaced 86 px apart at 720 px wide. The Apple capture scales to about 97 px at that width. Tapping search shows the full typing grid, with a single swipeable row of results once there is a query. [Apple’s iOS 27 emoji guide](https://support.apple.com/en-ca/guide/iphone/iph69df21ec5/27/ios/27) · [Apple’s Notes capture](https://help.apple.com/assets/69F8EBBDF3B89A4F6E0C704C/69F8EBC43862495245036393/en_US/d53f05f0516c27d9e2c6ba6f7d6f324c.png)
 
 ## Panel motion
 

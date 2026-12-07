@@ -30,6 +30,13 @@ final class ToolsPanel extends LinearLayout {
     private final LinearLayout results;
     private final ScrollView scroll;
     private final TextView queryView;
+    private final HorizontalScrollView emojiScroll;
+    private final LinearLayout emojiColumns;
+    private final LinearLayout emojiCategories;
+    private final LinearLayout emojiFooter;
+    private final View finishEmojiSearch;
+    private List<KeyboardData.Emoji> emojiMatches = List.of();
+    private int emojiShown;
     private PopupWindow mediaPreview;
     private final StringBuilder query = new StringBuilder();
     private final ArrayList<String> recentEmoji = new ArrayList<>();
@@ -40,7 +47,9 @@ final class ToolsPanel extends LinearLayout {
     private int page;
     private String emojiGroup = "Smileys & Emotion";
     private static final List<String> GROUPS = List.of("Recent", "Smileys & Emotion", "People & Body",
-            "Animals & Nature", "Food & Drink", "Travel & Places", "Activities", "Objects", "Symbols", "Flags");
+            "Animals & Nature", "Food & Drink", "Activities", "Travel & Places", "Objects", "Symbols", "Flags");
+    private static final List<String> GROUP_ICONS = List.of(
+            "◷", "☺︎", "♙", "♧", "♨", "⚽︎", "✈︎", "♢", "♡", "⚐");
 
     ToolsPanel(OpalIme ime) {
         super(ime);
@@ -67,7 +76,12 @@ final class ToolsPanel extends LinearLayout {
         queryView.setCompoundDrawablePadding(glass.dp(7));
         queryView.setOnClickListener(view -> { if (!searching) toggleSearch(); });
         glass.textField(queryView);
-        addView(queryView, -1, glass.dp(34));
+        var queryRow = new LinearLayout(ime);
+        queryRow.addView(queryView, new LayoutParams(0, glass.dp(34), 1));
+        finishEmojiSearch = glass.action("Done", "Hide search keyboard", this::toggleSearch);
+        glass.settingsControl(finishEmojiSearch, false);
+        queryRow.addView(finishEmojiSearch, glass.dp(62), glass.dp(34));
+        addView(queryRow, -1, -2);
 
         scroll = new ScrollView(ime) {
             @Override protected void onMeasure(int widthSpec, int heightSpec) {
@@ -83,11 +97,39 @@ final class ToolsPanel extends LinearLayout {
         results.setPadding(0, glass.dp(3), 0, glass.dp(4));
         scroll.addView(results, -1, -2);
         addView(scroll, -1, -2);
+
+        emojiScroll = new HorizontalScrollView(ime);
+        emojiScroll.setHorizontalScrollBarEnabled(false);
+        emojiColumns = new LinearLayout(ime);
+        emojiScroll.setOnScrollChangeListener((view, x, y, oldX, oldY) -> {
+            if (x > oldX && x + emojiScroll.getWidth() + glass.dp(96) >= emojiColumns.getWidth()) {
+                appendEmoji();
+            }
+        });
+        emojiScroll.addView(emojiColumns, -2, -1);
+        addView(emojiScroll, -1, -2);
+
+        emojiCategories = new LinearLayout(ime);
+        addView(emojiCategories, -1, glass.dp(34));
+        emojiFooter = new LinearLayout(ime);
+        boolean landscape = getResources().getConfiguration().orientation ==
+                android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        emojiFooter.setPadding(0, 0, 0, glass.dp(landscape ? 10 : 4));
+        var letters = glass.action("ABC", "Return to typing", () -> open(Mode.NONE));
+        glass.settingsControl(letters, false);
+        emojiFooter.addView(letters, glass.dp(54), -1);
+        emojiFooter.addView(new View(ime), new LayoutParams(0, -1, 1));
+        var delete = glass.action("", "Delete", ime::delete);
+        delete.showGlyph(R.drawable.keyboard_delete, glass.ink);
+        glass.settingsControl(delete, false);
+        emojiFooter.addView(delete, glass.dp(54), -1);
+        addView(emojiFooter, -1, glass.dp(39));
         setVisibility(GONE);
     }
 
     boolean isOpen() { return mode != Mode.NONE; }
     boolean searching() { return isOpen() && searching; }
+    boolean showingEmoji() { return mode == Mode.EMOJI; }
     boolean canSearch() { return mode == Mode.DICTIONARY || mode == Mode.EMOJI || (mode == Mode.MEDIA && !favourites); }
     String title() {
         return switch (mode) {
@@ -127,6 +169,8 @@ final class ToolsPanel extends LinearLayout {
         query.setLength(0);
         submittedQuery = "";
         results.removeAllViews();
+        emojiMatches = List.of();
+        emojiColumns.removeAllViews();
         setVisibility(GONE);
     }
 
@@ -136,6 +180,7 @@ final class ToolsPanel extends LinearLayout {
             searching = !searching;
             scroll.requestLayout();
             showQuery();
+            if (showingEmoji()) renderEmojiGrid();
         });
     }
 
@@ -204,6 +249,9 @@ final class ToolsPanel extends LinearLayout {
         final int request = ++version;
         scroll.scrollTo(0, 0);
         showQuery();
+        scroll.setVisibility(showingEmoji() ? GONE : VISIBLE);
+        emojiScroll.setVisibility(showingEmoji() ? VISIBLE : GONE);
+        ((View) tabs.getParent()).setVisibility(showingEmoji() ? GONE : VISIBLE);
         tabs.removeAllViews();
         if (mode == Mode.CLIPBOARD || mode == Mode.MEDIA) results.removeAllViews();
         switch (mode) {
@@ -230,10 +278,13 @@ final class ToolsPanel extends LinearLayout {
 
     void showQuery() {
         queryView.setVisibility(canSearch() ? VISIBLE : GONE);
+        finishEmojiSearch.setVisibility(showingEmoji() && searching ? VISIBLE : GONE);
+        emojiCategories.setVisibility(showingEmoji() && !searching ? VISIBLE : GONE);
+        emojiFooter.setVisibility(showingEmoji() && !searching ? VISIBLE : GONE);
         String hint = switch (mode) {
             case MEDIA -> stickers ? "Search stickers" : "Search GIFs";
             case DICTIONARY -> "Look up one word";
-            default -> "Find an emoji";
+            default -> "Search emoji";
         };
         boolean listening = searching && ime.isDictating();
         boolean empty = query.length() == 0;
@@ -286,69 +337,115 @@ final class ToolsPanel extends LinearLayout {
     }
 
     private void emoji(int request) {
-        for (String group : GROUPS) {
-            String label = switch (group) {
-                case "Recent" -> "Recent";
-                case "Smileys & Emotion" -> "Faces";
-                case "People & Body" -> "People";
-                case "Animals & Nature" -> "Nature";
-                case "Food & Drink" -> "Food";
-                case "Travel & Places" -> "Travel";
-                default -> group;
-            };
-            tab(label, () -> { emojiGroup = group; query.setLength(0); page = 0; render(); });
+        if (!searching) {
+            emojiCategories.removeAllViews();
+            for (int i = 0; i < GROUPS.size(); i++) {
+                String group = GROUPS.get(i);
+                var button = glass.action(GROUP_ICONS.get(i), group, () -> {
+                    emojiGroup = group;
+                    query.setLength(0);
+                    render();
+                });
+                glass.settingsControl(button, false);
+                button.setTextSize(17);
+                button.setSelected(group.equals(emojiGroup));
+                if (button.isSelected()) glass.selectionPill(button, 1, 3);
+                button.setPadding(0, 0, 0, 0);
+                emojiCategories.addView(button, new LayoutParams(0, -1, 1));
+            }
         }
         String search = query.toString().strip().toLowerCase(Locale.ROOT);
         String group = emojiGroup;
         var recents = List.copyOf(recentEmoji);
-        final int currentPage = page;
         ime.toolsWorker.execute(() -> {
+            if (request != version) return;
             try {
                 var items = ime.data.emoji();
                 var filtered = new ArrayList<KeyboardData.Emoji>();
+                var font = new android.graphics.Paint();
                 if (search.isEmpty() && group.equals("Recent")) {
                     for (String symbol : recents) {
-                        for (var item : items) if (item.symbol().equals(symbol)) {
+                        for (var item : items) if (item.symbol().equals(symbol) && font.hasGlyph(symbol)) {
                             filtered.add(item);
                             break;
                         }
                     }
                 } else {
                     for (var item : items) {
-                        if (search.isEmpty() ? item.group().equals(group) :
-                                item.name().toLowerCase(Locale.ROOT).contains(search)) filtered.add(item);
+                        boolean match = search.isEmpty() ? item.group().equals(group)
+                                : item.name().toLowerCase(Locale.ROOT).contains(search);
+                        if (match && font.hasGlyph(item.symbol())) filtered.add(item);
                     }
                 }
-                int start = Math.min(filtered.size(), currentPage*56);
-                int end = Math.min(filtered.size(), start+56);
                 ime.post(() -> {
                     if (request != version) return;
-                    replaceResults(() -> {
-                        var font = new android.graphics.Paint();
-                        for (int i=start; i<end; i+=8) {
-                            var row = line();
-                            for (int k=i; k<Math.min(i+8, end); k++) {
-                                var item = filtered.get(k);
-                                if (!font.hasGlyph(item.symbol())) continue;
-                                var button = glass.action(item.symbol(), item.name(), () -> {
-                                    if (request == version) pickEmoji(item.symbol());
-                                });
-                                button.setTextSize(22);
-                                glass.rowItem(row, button, 38, 1);
-                            }
-                        }
-                        if (filtered.isEmpty()) message("No emoji found");
-                        if (currentPage > 0 || end < filtered.size()) {
-                            var row = line();
-                            if (currentPage > 0) glass.rowItem(row, glass.action("Previous",null,() -> {page--; render();}),35,1);
-                            if (end < filtered.size()) glass.rowItem(row, glass.action("Next",null,() -> {page++; render();}),35,1);
-                        }
-                    });
+                    emojiMatches = filtered;
+                    ime.transitionResults(this::renderEmojiGrid);
                 });
             } catch (java.io.IOException exception) {
-                ime.post(() -> { if (request == version) error("Emoji data unavailable"); });
+                ime.post(() -> {
+                    if (request != version) return;
+                    emojiMatches = List.of();
+                    renderEmojiGrid();
+                    if (emojiColumns.getChildAt(0) instanceof TextView empty) {
+                        empty.setText("Emoji data unavailable");
+                    }
+                });
             }
         });
+    }
+
+    private int emojiRows() { return searching ? 1 : 4; }
+
+    private int emojiCellHeight() {
+        var configuration = getResources().getConfiguration();
+        return glass.dp(configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                ? 26 : Math.max(40, Math.min(49, Math.round(configuration.screenWidthDp * .12f))));
+    }
+
+    private void renderEmojiGrid() {
+        emojiScroll.scrollTo(0, 0);
+        emojiColumns.removeAllViews();
+        emojiShown = 0;
+        var params = emojiScroll.getLayoutParams();
+        params.height = searching && query.toString().isBlank() ? 0 : emojiRows() * emojiCellHeight();
+        emojiScroll.setLayoutParams(params);
+        if (params.height == 0) return;
+        if (emojiMatches.isEmpty()) {
+            var empty = glass.text(query.length() == 0 ? "No recent emoji" : "No emoji found", 14);
+            empty.setTextColor(glass.dim);
+            empty.setPadding(glass.dp(12), 0, 0, 0);
+            emojiColumns.addView(empty, -2, -1);
+        } else {
+            appendEmoji();
+        }
+    }
+
+    private void appendEmoji() {
+        int rows = emojiRows();
+        int height = emojiCellHeight();
+        int screenWidth = getResources().getConfiguration().screenWidthDp;
+        int width = glass.dp(Math.max(38, Math.min(height == glass.dp(26) ? 48 : 54, screenWidth / 7.7f)));
+        int request = version;
+        int end = Math.min(emojiShown + rows * 24, emojiMatches.size());
+        while (emojiShown < end) {
+            var column = new LinearLayout(ime);
+            column.setOrientation(VERTICAL);
+            emojiColumns.addView(column, width, -1);
+            for (int i = 0; i < rows && emojiShown < end; i++) {
+                var item = emojiMatches.get(emojiShown++);
+                var button = glass.action(item.symbol(), item.name(), () -> {
+                    if (request == version) pickEmoji(item.symbol());
+                });
+                button.setTypeface(android.graphics.Typeface.DEFAULT);
+                button.setFontVariationSettings(null);
+                button.setTextSize(height == glass.dp(26) ? 19 : 26);
+                button.setIncludeFontPadding(false);
+                glass.settingsControl(button, false);
+                button.setPadding(0, 0, 0, 0);
+                column.addView(button, -1, height);
+            }
+        }
     }
 
     private void pickEmoji(String symbol) {
@@ -356,7 +453,9 @@ final class ToolsPanel extends LinearLayout {
         recentEmoji.add(0, symbol);
         if (recentEmoji.size() > 32) recentEmoji.remove(32);
         ime.prefs.edit().putString("emoji_recents", String.join("\t", recentEmoji)).apply();
-        ime.insertFromPanel(symbol);
+        ime.insertFromPanel(symbol, false);
+        if (searching) toggleSearch();
+        else if (emojiGroup.equals("Recent")) render();
     }
 
     void refreshClipboard() {

@@ -187,9 +187,9 @@ final class KeyGrid extends LinearLayout {
             if (!ime.privateInput()) landscapeControls(bottom);
         } else {
             var controls = row(5);
-            int top = glass.dp(2);
-            controls.setPadding(controls.getPaddingLeft(), top, controls.getPaddingRight(), 0);
-            controls.setMinimumHeight(glass.dp(33) + top);
+            int bottomClearance = glass.dp(2);
+            controls.setPadding(controls.getPaddingLeft(), 0, controls.getPaddingRight(), bottomClearance);
+            controls.setMinimumHeight(glass.dp(33) + bottomClearance);
             if (!ime.privateInput()) {
                 glass.rowItem(controls, glass.icon(R.drawable.keyboard_emoji, "Emoji", ime::openEmoji), 33, 1, 0);
                 glass.rowItem(controls, new View(getContext()), 33, 4.2f, 0);
@@ -307,8 +307,13 @@ final class KeyGrid extends LinearLayout {
         var right = new FrameLayout.LayoutParams(size, glass.dp(36), Gravity.RIGHT | Gravity.CENTER_VERTICAL);
         left.leftMargin = gutter;
         right.rightMargin = gutter;
-        holder.addView(glass.icon(R.drawable.keyboard_emoji, "Emoji", ime::openEmoji), left);
-        holder.addView(microphone(), right);
+        var emoji = glass.icon(R.drawable.keyboard_emoji, "Emoji", ime::openEmoji);
+        var mic = microphone();
+        // Keep the accessory touch centres above Android's navigation controls.
+        emoji.setTranslationY(-glass.dp(8));
+        mic.setTranslationY(-glass.dp(8));
+        holder.addView(emoji, left);
+        holder.addView(mic, right);
         addView(holder, new LayoutParams(-1, -2));
     }
 

@@ -325,8 +325,9 @@ public final class OpalIme extends InputMethodService {
         int editorClass = editor == null ? InputType.TYPE_NULL : editor.inputType & InputType.TYPE_MASK_CLASS;
         boolean numberPad = !panel.isOpen()
                 && (editorClass == InputType.TYPE_CLASS_NUMBER || editorClass == InputType.TYPE_CLASS_PHONE);
-        header.setVisibility(numberPad ? View.GONE : View.VISIBLE);
-        if (numberPad) return;
+        boolean hidden = numberPad || panel.showingEmoji();
+        header.setVisibility(hidden ? View.GONE : View.VISIBLE);
+        if (hidden) return;
         if (panel.isOpen()) {
             inlineAction("‹  Keys", "Return to typing", 1f, () -> panel.open(ToolsPanel.Mode.NONE));
             var title = glass.text(panel.title(), 16);
@@ -1012,11 +1013,13 @@ public final class OpalIme extends InputMethodService {
         updateCandidates();
     }
 
-    void insertFromPanel(String text) {
+    void insertFromPanel(String text) { insertFromPanel(text, true); }
+
+    void insertFromPanel(String text, boolean close) {
         if (privateEditor) return;
         flush(false);
         commitDirect(text);
-        panel.open(ToolsPanel.Mode.NONE);
+        if (close) panel.open(ToolsPanel.Mode.NONE);
     }
 
     void insertTranslation(String text) {
@@ -1288,6 +1291,14 @@ public final class OpalIme extends InputMethodService {
             toast("On-device dictation is unavailable on this device");
             return;
         }
+        var request = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language.tag)
+                .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, search);
+        if (!search && !simpleField) {
+            request.putExtra(RecognizerIntent.EXTRA_ENABLE_FORMATTING, RecognizerIntent.FORMATTING_OPTIMIZE_LATENCY);
+        }
         speech = recognizer;
         recognizer.setRecognitionListener(new RecognitionListener() {
             @Override public void onReadyForSpeech(Bundle params) {}
@@ -1297,9 +1308,17 @@ public final class OpalIme extends InputMethodService {
             @Override public void onEndOfSpeech() {}
             @Override public void onError(int error) {
                 if (!current()) return;
+                if (error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) {
+                    recognizer.triggerModelDownload(request);
+                    // Android 13 queues the request before it can safely destroy this recognizer.
+                    main.post(() -> {
+                        if (current()) stopSpeech();
+                    });
+                    toast("Requested the offline speech model for " + language.title + ". Tap the mic again when it’s ready.");
+                    return;
+                }
                 toast(switch (error) {
                     case SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> "On-device dictation does not support " + language.title;
-                    case SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "Download the " + language.title + " speech model in Android settings";
                     case SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech detected";
                     default -> "On-device dictation is unavailable right now";
                 });
@@ -1335,14 +1354,6 @@ public final class OpalIme extends InputMethodService {
                 return value == null ? "" : value.strip();
             }
         });
-        var request = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language.tag)
-                .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, search);
-        if (!search && !simpleField) {
-            request.putExtra(RecognizerIntent.EXTRA_ENABLE_FORMATTING, RecognizerIntent.FORMATTING_OPTIMIZE_LATENCY);
-        }
         recognizer.startListening(request);
         refreshSpeechUi();
     }
