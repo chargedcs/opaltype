@@ -13,7 +13,7 @@ final class GlassMotion {
 
     static void preferSmoothMotion(View view) {
         if (Build.VERSION.SDK_INT >= 35) {
-            view.setRequestedFrameRate(View.REQUESTED_FRAME_RATE_CATEGORY_HIGH);
+            view.setRequestedFrameRate(120f);
         }
     }
 

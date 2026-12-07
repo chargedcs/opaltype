@@ -3,9 +3,14 @@ package dev.opaltype;
 
 import android.Manifest;
 import android.animation.ValueAnimator;
+import android.app.PendingIntent;
+import android.content.ActivityNotFoundException;
+import android.content.BroadcastReceiver;
 import android.content.ClipDescription;
 import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Rect;
@@ -14,6 +19,7 @@ import android.inputmethodservice.InputMethodService;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.IBinder;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.speech.RecognitionListener;
@@ -97,6 +103,11 @@ public final class OpalIme extends InputMethodService {
     private EditorInfo editor;
     private SpeechRecognizer speech;
     private String speechDraft = "";
+    private boolean companionNeedsPanel;
+    private PendingIntent companionReply;
+    private BroadcastReceiver companionReceiver;
+    private int dictationRevision;
+    private final Runnable expireCompanionReply = this::clearCompanionReply;
     private List<String> candidates = List.of();
     private boolean sensitive, privateEditor, simpleField, locked, shifted, rail, wasSpace;
     private String spacedWord = "";
@@ -307,6 +318,7 @@ public final class OpalIme extends InputMethodService {
         cancelHandMotion();
         if (languagePopup != null) languagePopup.dismiss();
         stopSpeech();
+        clearCompanionReply();
         prefs.unregisterOnSharedPreferenceChangeListener(clipboardPreferenceListener);
         clipboard.removePrimaryClipChangedListener(clipboardListener);
         if (windowManager != null) windowManager.removeCrossWindowBlurEnabledListener(blurListener);
@@ -1299,25 +1311,21 @@ public final class OpalIme extends InputMethodService {
             return;
         }
         if (privateEditor || editor == null) return;
+        dictationRevision++;
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             toast("Allow microphone access in Opaltype settings");
             launch(SetupActivity.class);
             return;
         }
-        if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
-            toast("On-device dictation is unavailable on this device");
+        boolean system = SpeechRecognizer.isOnDeviceRecognitionAvailable(this);
+        var companion = system ? null : OfflineDictation.companion(this);
+        if (!system && companion == null) {
+            toast("Set up offline dictation in Opaltype settings");
             return;
         }
         boolean search = panel.searching();
         if (!search) flush(false);
         final int generation = session;
-        final SpeechRecognizer recognizer;
-        try {
-            recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(this);
-        } catch (UnsupportedOperationException error) {
-            toast("On-device dictation is unavailable on this device");
-            return;
-        }
         var request = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language.tag)
@@ -1325,6 +1333,18 @@ public final class OpalIme extends InputMethodService {
                 .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, search);
         if (!search && !simpleField) {
             request.putExtra(RecognizerIntent.EXTRA_ENABLE_FORMATTING, RecognizerIntent.FORMATTING_OPTIMIZE_LATENCY);
+        }
+        if (!system && companionNeedsPanel) {
+            openCompanionPanel(request);
+            return;
+        }
+        final SpeechRecognizer recognizer;
+        try {
+            recognizer = system ? SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+                    : SpeechRecognizer.createSpeechRecognizer(this, companion);
+        } catch (UnsupportedOperationException | SecurityException error) {
+            toast("On-device dictation is unavailable on this device");
+            return;
         }
         speech = recognizer;
         recognizer.setRecognitionListener(new RecognitionListener() {
@@ -1335,7 +1355,13 @@ public final class OpalIme extends InputMethodService {
             @Override public void onEndOfSpeech() {}
             @Override public void onError(int error) {
                 if (!current()) return;
-                if (error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) {
+                if (!system && error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                    stopSpeech();
+                    companionNeedsPanel = true;
+                    openCompanionPanel(request);
+                    return;
+                }
+                if (error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE && system) {
                     recognizer.triggerModelDownload(request);
                     // Android 13 queues the request before it can safely destroy this recognizer.
                     main.post(() -> {
@@ -1345,7 +1371,9 @@ public final class OpalIme extends InputMethodService {
                     return;
                 }
                 toast(switch (error) {
+                    case SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "Install a speech model in Offline Voice Input";
                     case SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> "On-device dictation does not support " + language.title;
+                    case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Check microphone access in Opaltype settings";
                     case SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech detected";
                     default -> "On-device dictation is unavailable right now";
                 });
@@ -1383,6 +1411,72 @@ public final class OpalIme extends InputMethodService {
         });
         recognizer.startListening(request);
         refreshSpeechUi();
+    }
+
+    private record DictationDestination(IBinder client, EditorInfo field, Language language, int revision,
+                                        int start, int end, ToolsPanel.Search search) {}
+
+    private void openCompanionPanel(Intent request) {
+        var activity = OfflineDictation.panel(this, request);
+        var binding = getCurrentInputBinding();
+        if (activity == null || binding == null || binding.getConnectionToken() == null
+                || privateEditor || editor == null) return;
+        if (panel.searching()) activity.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH);
+        var target = new DictationDestination(binding.getConnectionToken(), editor, language, dictationRevision,
+                selectionStart, selectionEnd, panel.saveSearch());
+        clearCompanionReply();
+        String action = getPackageName() + ".OFFLINE_DICTATION_RESULT";
+        var receiver = new BroadcastReceiver() {
+            @Override public void onReceive(Context context, Intent result) {
+                var words = result.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+                clearCompanionReply();
+                if (words == null || words.isEmpty() || words.get(0) == null) return;
+                String text = words.get(0).strip();
+                if (!text.isEmpty()) main.postDelayed(() -> finishCompanionDictation(target, text, 15), 200);
+            }
+        };
+        registerReceiver(receiver, new IntentFilter(action), Context.RECEIVER_NOT_EXPORTED);
+        companionReceiver = receiver;
+        companionReply = PendingIntent.getBroadcast(this, 0, new Intent(action).setPackage(getPackageName()),
+                PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_CANCEL_CURRENT);
+        activity.putExtra(RecognizerIntent.EXTRA_RESULTS_PENDINGINTENT, companionReply);
+        main.postDelayed(expireCompanionReply, 120_000);
+        try {
+            startActivity(activity);
+        } catch (ActivityNotFoundException | SecurityException unavailable) {
+            clearCompanionReply();
+            toast("Open Offline Voice Input to set up dictation");
+        }
+    }
+
+    private void finishCompanionDictation(DictationDestination target, String text, int retries) {
+        if (target.revision() != dictationRevision) return;
+        var binding = getCurrentInputBinding();
+        if (editor == null || binding == null || getCurrentInputConnection() == null) {
+            if (retries > 0) main.postDelayed(() -> finishCompanionDictation(target, text, retries - 1), 100);
+            return;
+        }
+        var original = target.field();
+        if (privateEditor || !target.client().equals(binding.getConnectionToken()) || target.language() != language
+                || !TextUtils.equals(original.packageName, editor.packageName) || original.fieldId != editor.fieldId
+                || !TextUtils.equals(original.fieldName, editor.fieldName) || original.inputType != editor.inputType
+                || target.start() != selectionStart || target.end() != selectionEnd) return;
+        if (target.search() != null) {
+            if (!isInputViewShown()) requestShowSelf(android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+            panel.restoreSearch(target.search());
+            panel.appendDictation(text);
+        } else {
+            commitDictation(text);
+        }
+    }
+
+    private void clearCompanionReply() {
+        main.removeCallbacks(expireCompanionReply);
+        if (companionReply != null) companionReply.cancel();
+        if (companionReceiver != null) unregisterReceiver(companionReceiver);
+        companionReply = null;
+        companionReceiver = null;
     }
 
     private void commitDictation(String utterance) {

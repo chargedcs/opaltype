@@ -130,6 +130,21 @@ final class ToolsPanel extends LinearLayout {
 
     boolean isOpen() { return mode != Mode.NONE; }
     boolean searching() { return isOpen() && searching; }
+    record Search(Mode mode, String query, boolean french, boolean stickers) {}
+
+    Search saveSearch() {
+        return searching() ? new Search(mode, query.toString(), french, stickers) : null;
+    }
+
+    void restoreSearch(Search state) {
+        if (state.equals(saveSearch())) return;
+        open(state.mode());
+        french = state.french();
+        stickers = state.stickers();
+        toggleSearch();
+        append(state.query());
+    }
+
     boolean showingEmoji() { return mode == Mode.EMOJI; }
     boolean canSearch() { return mode == Mode.DICTIONARY || mode == Mode.EMOJI || (mode == Mode.MEDIA && !favourites); }
     String title() {

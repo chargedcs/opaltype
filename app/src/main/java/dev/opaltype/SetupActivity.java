@@ -3,11 +3,13 @@ package dev.opaltype;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.speech.SpeechRecognizer;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
@@ -30,6 +32,7 @@ public final class SetupActivity extends Activity {
     private SharedPreferences prefs;
     private LinearLayout column;
     private TextView status;
+    private TextView speechSetup;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -122,6 +125,13 @@ public final class SetupActivity extends Activity {
         toggle(typing, "Clipboard history", "clipboard", false);
         action(typing, "Microphone access", () ->
                 requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 1));
+        speechSetup = action(typing, "", () -> {
+            try {
+                startActivity(OfflineDictation.setupIntent(this));
+            } catch (ActivityNotFoundException unavailable) {
+                Toast.makeText(this, "Open the Offline Voice Input project in a browser", Toast.LENGTH_SHORT).show();
+            }
+        });
 
         var replacement = section("Text replacement");
         var shortcut = field(replacement, "Shortcut", InputType.TYPE_CLASS_TEXT);
@@ -158,6 +168,9 @@ public final class SetupActivity extends Activity {
         boolean active = "dev.opaltype/.OpalIme".equals(
                 Settings.Secure.getString(getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD));
         status.setText(active ? "Opaltype is your active keyboard" : "Enable Opaltype, then select it in the Android keyboard picker.");
+        speechSetup.setVisibility(SpeechRecognizer.isOnDeviceRecognitionAvailable(this) ? View.GONE : View.VISIBLE);
+        speechSetup.setText(OfflineDictation.companion(this) == null
+                ? "Set up offline dictation" : "Open Offline Voice Input");
     }
 
     private void header() {
@@ -215,12 +228,13 @@ public final class SetupActivity extends Activity {
         return field;
     }
 
-    private void action(LinearLayout parent, String label, Runnable action) {
+    private TextView action(LinearLayout parent, String label, Runnable action) {
         var params = new LinearLayout.LayoutParams(-1, glass.dp(46));
         params.topMargin = glass.dp(7);
         var button = glass.action(label, null, action);
         glass.settingsControl(button, true);
         parent.addView(button, params);
+        return button;
     }
 
     private void toggle(LinearLayout parent, String label, String key, boolean fallback) {
