@@ -2,6 +2,7 @@
 package dev.opaltype;
 
 import android.animation.ValueAnimator;
+import android.os.Build;
 import android.view.View;
 import android.view.animation.PathInterpolator;
 
@@ -10,8 +11,15 @@ final class GlassMotion {
 
     private GlassMotion() {}
 
+    static void preferSmoothMotion(View view) {
+        if (Build.VERSION.SDK_INT >= 35) {
+            view.setRequestedFrameRate(View.REQUESTED_FRAME_RATE_CATEGORY_HIGH);
+        }
+    }
+
     static void appear(View content, float distance) {
         if (!ValueAnimator.areAnimatorsEnabled()) return;
+        preferSmoothMotion(content);
         content.animate().cancel();
         content.setAlpha(.72f);
         content.setTranslationY(distance);

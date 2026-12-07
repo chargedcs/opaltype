@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Typeface;
+import android.util.SparseArray;
 import android.view.View;
 import android.widget.ImageButton;
 import android.graphics.drawable.GradientDrawable;
@@ -21,7 +22,7 @@ final class Glass {
     final int ink;
     final int dim;
     final int accent;
-    private static Typeface inter;
+    private static final SparseArray<Typeface> fonts = new SparseArray<>();
 
     Glass(Context context) {
         this.context = context;
@@ -29,9 +30,6 @@ final class Glass {
         ink = dark ? 0xfff5f5f5 : 0xff171717;
         dim = dark ? 0xffbbbbbb : 0xff555555;
         accent = dark ? 0xffb7b7b7 : 0xff3a3a3a;
-        if (inter == null) {
-            inter = new Typeface.Builder(context.getAssets(), "fonts/Inter.ttf").setFallback("sans-serif").build();
-        }
     }
 
     static boolean dark(Context context) {
@@ -46,8 +44,14 @@ final class Glass {
     }
 
     void font(TextView text, int weight, int optical) {
-        text.setTypeface(inter);
-        text.setFontVariationSettings("'wght' " + weight + ", 'opsz' " + optical);
+        int style = weight * 128 + optical;
+        var font = fonts.get(style);
+        if (font == null) {
+            font = new Typeface.Builder(context.getAssets(), "fonts/Inter.ttf").setFallback("sans-serif")
+                    .setFontVariationSettings("'wght' " + weight + ", 'opsz' " + optical).build();
+            fonts.put(style, font);
+        }
+        text.setTypeface(font);
     }
 
     int dp(float value) {

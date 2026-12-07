@@ -12,6 +12,9 @@ import android.widget.Button;
 final class KeyButton extends Button {
     private final int slop;
     private boolean held;
+    private boolean letter;
+    private int pointer = -1;
+    private float downX, downY;
     private int glyphId;
     private Drawable glyph;
     private final Runnable hold = () -> {
@@ -23,6 +26,10 @@ final class KeyButton extends Button {
         setStateListAnimator(null);
         setElevation(0);
         slop = ViewConfiguration.get(context).getScaledTouchSlop();
+    }
+
+    void setLetterKey() {
+        letter = true;
     }
 
     void showGlyph(int icon, int color) {
@@ -51,31 +58,48 @@ final class KeyButton extends Button {
     @Override public boolean onTouchEvent(MotionEvent event) {
         if (!isEnabled()) return false;
         switch (event.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN -> {
-                held = false;
-                setPressed(true);
-                if (isLongClickable()) postDelayed(hold, ViewConfiguration.getLongPressTimeout());
+            case MotionEvent.ACTION_DOWN -> startPress(event, 0);
+            case MotionEvent.ACTION_POINTER_DOWN -> {
+                if (letter && pointer == -1) startPress(event, event.getActionIndex());
             }
             case MotionEvent.ACTION_MOVE -> {
-                if (event.getX() < -slop || event.getY() < -slop ||
-                        event.getX() >= getWidth()+slop || event.getY() >= getHeight()+slop) {
+                int index = event.findPointerIndex(pointer);
+                if (index < 0) break;
+                float x = event.getX(index), y = event.getY(index);
+                boolean drift = letter && Math.abs(x - downX) < getWidth() * .7f
+                        && Math.abs(y - downY) < getHeight() * .7f;
+                if (!drift && (x < -slop || y < -slop || x >= getWidth()+slop || y >= getHeight()+slop)) {
                     cancelPress();
                 }
             }
             case MotionEvent.ACTION_CANCEL -> cancelPress();
-            case MotionEvent.ACTION_UP -> {
-                boolean click = isPressed() && !held;
-                cancelPress();
-                if (click) performClick();
+            case MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                if (event.getPointerId(event.getActionIndex()) == pointer) finishTap();
             }
             default -> { }
         }
         return true;
     }
 
+    private void startPress(MotionEvent event, int index) {
+        pointer = event.getPointerId(index);
+        downX = event.getX(index);
+        downY = event.getY(index);
+        held = false;
+        setPressed(true);
+        if (isLongClickable()) postDelayed(hold, ViewConfiguration.getLongPressTimeout());
+    }
+
+    void finishTap() {
+        boolean click = isPressed() && !held;
+        cancelPress();
+        if (click) performClick();
+    }
+
     private void cancelPress() {
         removeCallbacks(hold);
         setPressed(false);
+        pointer = -1;
     }
 
     @Override protected void onDetachedFromWindow() {

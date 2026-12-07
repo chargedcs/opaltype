@@ -58,6 +58,8 @@ Hold E and slide onto é or ê before lifting. Repeat by lifting on E and then t
 
 With gesture navigation active, glide through H, E, L and O for `hello`. A single pass over L should be enough. Glide through C, O, L, O, U and R for `colour`. With Canadian French active, glide E, T, E for `été`. With Bangla active, glide D, U, I for `দুই`. Check that lifting inserts a word, cancel leaves the editor alone, and Delete immediately after a completed glide removes the word.
 
+On a disposable emulator, select Opaltype with English and glide typing enabled and run `scripts/test-touch.sh` with JDK 17, Android SDK 36 and Build Tools 36.0.0. This opens a separate test editor and injects overlapping thumb taps, an accidental slide, fast glide releases, a long-press accent and a 72-keystroke burst. The normal smoke test also verifies that Android can load the adaptive launcher icon's monochrome layer.
+
 The decoder keeps both the visited keys and the keys at changes in direction. Bends help rank potential words when a finger crosses extra keys between letters. On a warmed JVM, four sample lookups across the English and French assets measured 0.27 ms p95 with or without bend scoring. This measures only dictionary lookup on the development host.
 
 ### Punctuation check

@@ -30,7 +30,7 @@ import java.util.Map;
 final class KeyGrid extends LinearLayout {
     private final OpalIme ime;
     private final Glass glass;
-    private final ArrayList<TextView> letters = new ArrayList<>();
+    private final ArrayList<KeyButton> letters = new ArrayList<>();
     private final ArrayList<TextView> numberChoices = new ArrayList<>();
     private final Rect bounds = new Rect();
     private final Rect numbersBounds = new Rect();
@@ -48,10 +48,15 @@ final class KeyGrid extends LinearLayout {
     private final StringBuilder trace = new StringBuilder();
     private final GlidePath glidePath = new GlidePath();
     private float downX, downY;
-    private boolean beganOnLetter, gliding, candidateSearch;
+    private float glideDistanceSquared;
+    private int glideWidth, letterPointer;
+    private KeyButton pendingLetter;
+    private boolean trackingGlide, gliding, candidateSearch;
     private boolean landscape;
     private TextView dragTarget;
     private ImageButton microphone;
+    private KeyButton spaceKey;
+    private SpaceGesture spaceGesture;
     private boolean shiftSwiping;
     private KeyButton numbersKey, numbersAnchor;
     private boolean numbersPreview, numbersDragged;
@@ -83,6 +88,8 @@ final class KeyGrid extends LinearLayout {
         this.ime = ime;
         this.glass = glass;
         slop = ViewConfiguration.get(ime).getScaledTouchSlop();
+        setMotionEventSplittingEnabled(true);
+        GlassMotion.preferSmoothMotion(this);
         setOrientation(VERTICAL);
         setPadding(glass.dp(4), 0, glass.dp(4), glass.dp(3));
         stroke.setColor(glass.dark ? 0xccdadada : 0xcc494949);
@@ -95,9 +102,14 @@ final class KeyGrid extends LinearLayout {
     void layoutKeys(int symbols, int inputType, boolean search) {
         dismissPopups();
         highlightDragTarget(null);
+        if (gliding) clearGlideTrail();
+        trackingGlide = false;
+        pendingLetter = null;
         letters.clear();
         numberChoices.clear();
         numbersKey = null;
+        spaceKey = null;
+        spaceGesture = null;
         microphone = null;
         characterPreviews = false;
         removeAllViews();
@@ -277,6 +289,7 @@ final class KeyGrid extends LinearLayout {
 
     private LinearLayout row(float padding) {
         var row = new LinearLayout(getContext());
+        row.setMotionEventSplittingEnabled(true);
         row.setGravity(Gravity.CENTER);
         int inset = glass.dp(padding) + (landscape ? ime.landscapeInset() : 0);
         row.setPadding(inset, 0, inset, 0);
@@ -328,7 +341,10 @@ final class KeyGrid extends LinearLayout {
         key.setLetterSpacing(-0.025f);
         key.setTag(token);
         glass.styleKey(key, false, false);
-        if (letter) letters.add(key);
+        if (letter) {
+            key.setLetterKey();
+            letters.add(key);
+        }
         if (numbersPreview) numberChoices.add(key);
         if (alternates != null) key.setOnLongClickListener(anchor -> showAlternates(anchor, alternates));
         if (characterPreviews && token.length() == 1) key.setOnTouchListener(this::trackCharacterPreview);
@@ -344,7 +360,8 @@ final class KeyGrid extends LinearLayout {
                     removeCallbacks(closeCharacter);
                     removeCallbacks(showCharacter);
                     characterAnchor = (TextView) key;
-                    postOnAnimation(showCharacter);
+                    // The pressed key is visible immediately. Show the separate callout for longer taps.
+                    postDelayed(showCharacter, 30);
                 }
             }
             case MotionEvent.ACTION_MOVE -> {
@@ -394,14 +411,14 @@ final class KeyGrid extends LinearLayout {
             characterPopup.setHeight(height);
             characterPopup.showAtLocation(this, Gravity.TOP | Gravity.LEFT, left, top);
         }
-        characterLabel.setVisibility(View.VISIBLE);
+        characterLabel.setAlpha(1f);
     }
 
     private void hideCharacterPreview() {
         characterAnchor = null;
         removeCallbacks(showCharacter);
         if (characterPopup == null || !characterPopup.isShowing()) return;
-        characterLabel.setVisibility(View.INVISIBLE);
+        characterLabel.setAlpha(0f);
         // Keep the small window attached across fast taps.
         postDelayed(closeCharacter, 240);
     }
@@ -656,60 +673,78 @@ final class KeyGrid extends LinearLayout {
             ime.languageMenu(view);
             return true;
         });
-        space.setOnTouchListener(new OnTouchListener() {
-            float x, y;
-            boolean tracking, selecting;
-            final Runnable hold = () -> {
-                if (!space.isAttachedToWindow() || !space.isPressed()) return;
-                space.setPressed(false);
-                space.performLongClick();
-            };
+        spaceKey = space;
+        spaceGesture = new SpaceGesture(space);
+        space.setOnTouchListener(spaceGesture);
+    }
 
-            @Override public boolean onTouch(View view, MotionEvent event) {
-                switch (event.getActionMasked()) {
-                    case MotionEvent.ACTION_DOWN -> {
-                        x = event.getX();
-                        y = event.getY();
-                        tracking = false;
-                        selecting = false;
-                        view.setPressed(true);
-                        view.postDelayed(hold, ViewConfiguration.getLongPressTimeout());
-                    }
-                    case MotionEvent.ACTION_POINTER_DOWN -> {
-                        if (!view.isPressed()) return true;
-                        selecting = true;
-                        tracking = true;
-                        view.removeCallbacks(hold);
-                    }
-                    case MotionEvent.ACTION_MOVE -> {
-                        if (!view.isPressed()) return true;
-                        float dx = event.getX() - x, dy = event.getY() - y;
-                        int horizontal = (int) (dx / glass.dp(9));
-                        boolean vertical = Math.abs(dy) >= glass.dp(23);
-                        if (horizontal == 0 && !vertical) return true;
-                        tracking = true;
-                        view.removeCallbacks(hold);
-                        if (candidateSearch) return true;
-                        if (horizontal != 0) {
-                            ime.moveCursor(horizontal, selecting);
-                            x = event.getX();
-                        }
-                        if (vertical) {
-                            ime.moveCursorLine(dy > 0, selecting);
-                            y = event.getY();
-                        }
-                    }
-                    case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        boolean tap = view.isPressed() && !tracking && event.getActionMasked() == MotionEvent.ACTION_UP;
-                        view.removeCallbacks(hold);
-                        view.setPressed(false);
-                        if (tap) view.performClick();
-                    }
-                    default -> { }
+    private final class SpaceGesture implements OnTouchListener {
+        private final KeyButton space;
+        private float x, y;
+        private boolean tracking, selecting;
+        private final Runnable hold = this::showLanguageMenu;
+
+        SpaceGesture(KeyButton space) {
+            this.space = space;
+        }
+
+        private void showLanguageMenu() {
+            if (!space.isAttachedToWindow() || !space.isPressed()) return;
+            finish(false);
+            space.performLongClick();
+        }
+
+        void finish(boolean tap) {
+            boolean click = tap && space.isPressed() && !tracking;
+            space.removeCallbacks(hold);
+            space.setPressed(false);
+            if (click) space.performClick();
+        }
+
+        void finishTap() {
+            if (space.isPressed() && !tracking) finish(true);
+        }
+
+        @Override public boolean onTouch(View view, MotionEvent event) {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN -> {
+                    x = event.getX();
+                    y = event.getY();
+                    tracking = false;
+                    selecting = false;
+                    view.setPressed(true);
+                    view.postDelayed(hold, ViewConfiguration.getLongPressTimeout());
                 }
-                return true;
+                case MotionEvent.ACTION_POINTER_DOWN -> {
+                    if (!view.isPressed()) return true;
+                    selecting = true;
+                    tracking = true;
+                    view.removeCallbacks(hold);
+                }
+                case MotionEvent.ACTION_MOVE -> {
+                    if (!view.isPressed()) return true;
+                    float dx = event.getX() - x, dy = event.getY() - y;
+                    int horizontal = (int) (dx / glass.dp(9));
+                    boolean vertical = Math.abs(dy) >= glass.dp(23);
+                    if (horizontal == 0 && !vertical) return true;
+                    tracking = true;
+                    view.removeCallbacks(hold);
+                    if (candidateSearch) return true;
+                    if (horizontal != 0) {
+                        ime.moveCursor(horizontal, selecting);
+                        x = event.getX();
+                    }
+                    if (vertical) {
+                        ime.moveCursorLine(dy > 0, selecting);
+                        y = event.getY();
+                    }
+                }
+                case MotionEvent.ACTION_UP -> finish(true);
+                case MotionEvent.ACTION_CANCEL -> finish(false);
+                default -> { }
             }
-        });
+            return true;
+        }
     }
 
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
@@ -727,7 +762,7 @@ final class KeyGrid extends LinearLayout {
                 return true;
             }
         }
-        if (numbersAnchor == null) return super.dispatchTouchEvent(event);
+        if (numbersAnchor == null) return dispatchLetters(event) || super.dispatchTouchEvent(event);
 
         switch (action) {
             case MotionEvent.ACTION_MOVE -> {
@@ -777,83 +812,136 @@ final class KeyGrid extends LinearLayout {
         highlightDragTarget(null);
     }
 
-    @Override public boolean onInterceptTouchEvent(MotionEvent event) {
-        if (alternateAnchor != null || candidateSearch || letters.isEmpty() || !ime.glideEnabled()) return false;
-        switch (event.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN -> {
-                downX = event.getX();
-                downY = event.getY();
+    private boolean dispatchLetters(MotionEvent event) {
+        int action = event.getActionMasked();
+        int index = event.getActionIndex();
+        if (action == MotionEvent.ACTION_DOWN) {
+            downX = event.getX();
+            downY = event.getY();
+            pendingLetter = letterAt(downX, downY);
+            letterPointer = event.getPointerId(0);
+            gliding = false;
+            trackingGlide = pendingLetter != null && alternateAnchor == null && !candidateSearch && ime.glideEnabled();
+            if (trackingGlide) {
+                glideWidth = pendingLetter.getWidth();
+                glideDistanceSquared = 0;
                 trace.setLength(0);
                 glidePath.clear();
-                beganOnLetter = record(downX, downY);
-                gliding = false;
+                record(downX, downY, false);
             }
-            case MotionEvent.ACTION_MOVE -> {
-                if (beganOnLetter && Math.hypot(event.getX()-downX,event.getY()-downY) > slop*2.1 &&
-                        event.getEventTime() - event.getDownTime() < 370) {
-                    recordMotion(event);
-                    if (trace.length() > 1) {
-                        gliding = true;
-                        trail.reset();
-                        trail.moveTo(downX, downY);
-                        trail.lineTo(event.getX(), event.getY());
-                        invalidate();
-                        return true;
-                    }
-                }
-            }
-            default -> { }
+            return false;
         }
-        return false;
-    }
-
-    @Override public boolean onTouchEvent(MotionEvent event) {
-        if (!gliding) return super.onTouchEvent(event);
-        if (event.getActionMasked() == MotionEvent.ACTION_MOVE) {
-            recordMotion(event);
-            trail.lineTo(event.getX(), event.getY());
-        } else if (event.getActionMasked() == MotionEvent.ACTION_UP ||
-                event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
-            if (event.getActionMasked() == MotionEvent.ACTION_UP) {
-                record(event.getX(), event.getY());
-                ime.glide(trace.toString(), glidePath.turns(slop * 1.25f));
+        if (action == MotionEvent.ACTION_POINTER_DOWN) {
+            if (gliding) return true;
+            trackingGlide = false;
+            float x = event.getX(index), y = event.getY(index);
+            var next = letterAt(x, y);
+            boolean nextIsSpace = spaceKey != null && contains(spaceKey, (int) x, (int) y);
+            if (alternateAnchor == null && (next != null || nextIsSpace) && pendingLetter != null) {
+                // Commit rolled-over letter taps in press order, even if the second thumb lifts first.
+                pendingLetter.finishTap();
+                if (characterAnchor == pendingLetter) hideCharacterPreview();
             }
-            gliding = false;
+            if (next != null && spaceGesture != null) spaceGesture.finishTap();
+            pendingLetter = next;
+            letterPointer = event.getPointerId(index);
+            return false;
+        }
+        if (action == MotionEvent.ACTION_CANCEL) {
+            pendingLetter = null;
+            trackingGlide = false;
+            if (!gliding) return false;
+            clearGlideTrail();
+            return true;
+        }
+        boolean up = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP;
+        if (up && event.getPointerId(index) != letterPointer) return gliding;
+        if (up) pendingLetter = null;
+        if (!trackingGlide || alternateAnchor != null || (!up && action != MotionEvent.ACTION_MOVE)) return false;
+        index = event.findPointerIndex(letterPointer);
+        if (index < 0) return false;
+        float x = event.getX(index), y = event.getY(index);
+        for (int i = 0; i < event.getHistorySize(); i++) {
+            record(event.getHistoricalX(index, i), event.getHistoricalY(index, i), false);
+        }
+        record(x, y, up);
+        long elapsed = event.getEventTime() - event.getDownTime();
+        if (!gliding && elapsed < 370 && deliberateGlide(elapsed, up)) {
+            var cancel = MotionEvent.obtainNoHistory(event);
+            cancel.setAction(MotionEvent.ACTION_CANCEL);
+            super.dispatchTouchEvent(cancel);
+            cancel.recycle();
             trail.reset();
+            trail.moveTo(downX, downY);
+            gliding = true;
         }
-        invalidate();
+        if (up) trackingGlide = false;
+        if (!gliding) return false;
+        if (up) {
+            clearGlideTrail();
+            ime.glide(trace.toString(), glidePath.turns(slop * 1.25f));
+        } else {
+            trail.lineTo(x, y);
+            postInvalidateOnAnimation();
+        }
         return true;
     }
 
-    private void recordMotion(MotionEvent event) {
-        for (int i=0; i<event.getHistorySize(); i++) {
-            record(event.getHistoricalX(i), event.getHistoricalY(i));
-        }
-        record(event.getX(), event.getY());
+    private boolean deliberateGlide(long elapsed, boolean released) {
+        if (trace.length() < (released ? 2 : 3)) return false;
+        boolean crossedMultipleKeys = trace.length() >= 3;
+        float minTravel = glideWidth * .86f;
+        long minTime = crossedMultipleKeys || glideDistanceSquared > glideWidth * glideWidth * 2f ? 24 : 48;
+        return elapsed >= minTime && glideDistanceSquared >= minTravel * minTravel;
     }
 
-    private TextView letterAt(float x, float y) {
-        return keyAt(letters, (int) x, (int) y);
+    private void clearGlideTrail() {
+        gliding = false;
+        trail.reset();
+        postInvalidateOnAnimation();
     }
 
-    private TextView keyAt(ArrayList<TextView> keys, int x, int y) {
-        for (var key : keys) {
-            key.getDrawingRect(bounds);
-            offsetDescendantRectToMyCoords(key, bounds);
-            if (bounds.contains(x, y)) return key;
+    private KeyButton letterAt(float x, float y) {
+        return letterAt(x, y, 0);
+    }
+
+    private KeyButton letterAt(float x, float y, int tolerance) {
+        for (var letter : letters) {
+            var row = (View) letter.getParent();
+            float top = row.getTop() + letter.getTop();
+            if (y < top - tolerance || y >= top + letter.getHeight() + tolerance) continue;
+            float left = row.getLeft() + letter.getLeft();
+            if (x >= left - tolerance && x < left + letter.getWidth() + tolerance) return letter;
         }
         return null;
     }
 
-    private boolean record(float x, float y) {
+    private <T extends TextView> T keyAt(ArrayList<T> keys, int x, int y) {
+        for (var key : keys) {
+            if (contains(key, x, y)) return key;
+        }
+        return null;
+    }
+
+    private boolean contains(View key, int x, int y) {
+        key.getDrawingRect(bounds);
+        offsetDescendantRectToMyCoords(key, bounds);
+        return bounds.contains(x, y);
+    }
+
+    private void record(float x, float y, boolean release) {
+        float dx = x - downX, dy = y - downY;
+        glideDistanceSquared = Math.max(glideDistanceSquared, dx * dx + dy * dy);
         var key = letterAt(x, y);
-        if (key == null) return false;
+        if (key == null && release) key = letterAt(x, y, glass.dp(4));
+        if (key == null) return;
         char token = ((String) key.getTag()).charAt(0);
         glidePath.add(x, y, token);
         if (trace.length() < 32 && (trace.length() == 0 || trace.charAt(trace.length()-1) != token)) {
             trace.append(token);
+        } else if (release && trace.charAt(trace.length() - 1) != token) {
+            trace.setCharAt(trace.length() - 1, token);
         }
-        return true;
     }
 
     @Override protected void dispatchDraw(Canvas canvas) {

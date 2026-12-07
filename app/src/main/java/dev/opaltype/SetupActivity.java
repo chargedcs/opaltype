@@ -44,6 +44,7 @@ public final class SetupActivity extends Activity {
         var root = new FrameLayout(this);
         root.setBackground(new SettingsGlass(root, glass, false));
         var scroll = new ScrollView(this);
+        GlassMotion.preferSmoothMotion(scroll);
         scroll.setId(R.id.settings_scroll);
         scroll.setFillViewport(true);
         scroll.setClipToPadding(false);

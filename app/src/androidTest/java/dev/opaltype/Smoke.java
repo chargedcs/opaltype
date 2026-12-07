@@ -3,6 +3,7 @@ package dev.opaltype;
 
 import android.app.Activity;
 import android.app.Instrumentation;
+import android.graphics.drawable.AdaptiveIconDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.util.Base64;
@@ -24,17 +25,25 @@ public final class Smoke extends Instrumentation {
     @Override public void onStart() {
         var report = new Bundle();
         try {
+            checkLauncherIcon();
             checkDictionary();
             checkBangla();
             checkMedia();
             if (onlineMedia) checkLiveMedia();
-            report.putString("stream", "\nFreeDict, Bangla, Unicode emoji, local GIF import and linked favourite checks passed.\n"
+            report.putString("stream", "\nThemed launcher icon, FreeDict, Bangla, Unicode emoji, local GIF import and linked favourite checks passed.\n"
                     + (onlineMedia ? "Live Noto GIF and sticker downloads and favourite readback passed.\n" : ""));
             finish(Activity.RESULT_OK, report);
         } catch (Exception | AssertionError failure) {
             report.putString("stream", "\n" + android.util.Log.getStackTraceString(failure));
             finish(Activity.RESULT_CANCELED, report);
         }
+    }
+
+    private void checkLauncherIcon() {
+        var context = getTargetContext();
+        var icon = context.getDrawable(context.getApplicationInfo().icon);
+        check(icon instanceof AdaptiveIconDrawable adaptive && adaptive.getMonochrome() != null,
+                "Launcher icon supplies an Android monochrome layer");
     }
 
     private void checkDictionary() throws Exception {

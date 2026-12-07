@@ -21,6 +21,7 @@ import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.text.InputType;
 import android.text.TextUtils;
+import android.view.Choreographer;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
@@ -159,6 +160,8 @@ public final class OpalIme extends InputMethodService {
         cancelHandMotion();
         glass = new Glass(this);
         root = new LinearLayout(this);
+        root.setMotionEventSplittingEnabled(true);
+        GlassMotion.preferSmoothMotion(root);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(glass.dp(6), glass.dp(4), glass.dp(6), glass.dp(2));
         header = new LinearLayout(this);
@@ -167,6 +170,8 @@ public final class OpalIme extends InputMethodService {
         root.addView(panel, -1, -2);
         grid = new KeyGrid(this, glass);
         keyArea = new FrameLayout(this);
+        keyArea.setMotionEventSplittingEnabled(true);
+        GlassMotion.preferSmoothMotion(keyArea);
         keyArea.addView(grid, -1, -2);
         restoreWidth = glass.icon(R.drawable.keyboard_expand, "Restore full-width keyboard", () -> setTypingSide(0));
         restoreWidth.setImageTintList(android.content.res.ColorStateList.valueOf(glass.dim));
@@ -177,6 +182,8 @@ public final class OpalIme extends InputMethodService {
         keyArea.addView(restoreWidth, restorePosition);
         root.addView(keyArea, -1, -2);
         windowManager = getSystemService(WindowManager.class);
+        GlassMotion.preferSmoothMotion(header);
+        GlassMotion.preferSmoothMotion(panel);
         reserveNavigationBar(windowManager.getCurrentWindowMetrics().getWindowInsets());
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             reserveNavigationBar(insets);
@@ -304,6 +311,7 @@ public final class OpalIme extends InputMethodService {
         clipboard.removePrimaryClipChangedListener(clipboardListener);
         if (windowManager != null) windowManager.removeCrossWindowBlurEnabledListener(blurListener);
         main.removeCallbacksAndMessages(null);
+        Choreographer.getInstance().removeFrameCallback(candidateFrame);
         languageWorker.shutdownNow();
         toolsWorker.shutdownNow();
         mediaWorker.shutdownNow();
@@ -590,6 +598,7 @@ public final class OpalIme extends InputMethodService {
         int padding = glass.dp(8);
         options.setPadding(padding, padding, padding, padding);
         var scroll = new ScrollView(this);
+        GlassMotion.preferSmoothMotion(scroll);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.addView(options);
         int width = Math.min(glass.dp(260), root.getWidth() - glass.dp(24));
@@ -1122,7 +1131,19 @@ public final class OpalIme extends InputMethodService {
         return index < candidates.size() ? candidates.get(index) : "";
     }
 
+    private boolean candidateFrameScheduled;
+    private final Choreographer.FrameCallback candidateFrame = frameTime -> {
+        candidateFrameScheduled = false;
+        drawCandidates();
+    };
+
     private void renderCandidates() {
+        if (candidateViews == null || candidateFrameScheduled) return;
+        candidateFrameScheduled = true;
+        Choreographer.getInstance().postFrameCallback(candidateFrame);
+    }
+
+    private void drawCandidates() {
         if (candidateViews == null) return;
         String automatic = automaticReplacement(composing.toString());
         for (int index = 0; index < candidateViews.length; index++) {
