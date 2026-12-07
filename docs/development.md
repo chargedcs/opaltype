@@ -40,6 +40,8 @@ adb shell am instrument -w dev.opaltype.test/dev.opaltype.Smoke
 
 Enable the keyboard on an Android 13+ device or emulator. Open a normal input field, a password field, and an editor that advertises GIF or image support. Exercise language switching, candidate replacement, long-press accents, typing into the password field, emoji, dictionary in both directions, import and delete, favourite restoration, dictation, and clipboard clearing. For rendering and key latency, measure frame times after repeated typing and gliding in light and dark mode. Keep test input fictional.
 
+On Android 13 (API 33), the keyboard renders behind the system's gesture-bar inset so the platform and Opaltype do not both reserve space for it. The API 33 emulator passed the app smoke suite, including live GIF and sticker transfers. The gesture bar was visible in both orientations.
+
 ### Accent gesture check
 
 Hold E and slide onto é or ê before lifting. Repeat by lifting on E and then tapping the alternative. Drag away from the strip and lift to cancel. Check the edge of the keyboard in both orientations, then glide across several ordinary letter keys to confirm that fast swipes still type.

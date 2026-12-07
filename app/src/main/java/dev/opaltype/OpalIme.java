@@ -11,6 +11,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Rect;
 import android.icu.text.BreakIterator;
 import android.inputmethodservice.InputMethodService;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -109,6 +110,10 @@ public final class OpalIme extends InputMethodService {
 
     @Override public void onCreate() {
         super.onCreate();
+        if (Build.VERSION.SDK_INT == Build.VERSION_CODES.TIRAMISU) {
+            // Android 13 otherwise fits the decor above the inset that the keyboard already reserves.
+            getWindow().getWindow().setDecorFitsSystemWindows(false);
+        }
         prefs = getSharedPreferences("opaltype", MODE_PRIVATE);
         data = new KeyboardData(this);
         media = new MediaShelf(this);
