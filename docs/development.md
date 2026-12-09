@@ -8,24 +8,18 @@ Imported files belong to the app and are limited to GIF, PNG, WebP and JPEG, up 
 
 ## Dependencies and data
 
-JDK 17 and Android SDK 36 are required to build. Use Python 3 and Hunspell for data regeneration. The two FreeDict source archives are provided alongside the project for redistribution. Their stock public metadata publishes the source URLs and SHA-512 digests.
+JDK 17 and Android SDK 36 are required to build. Normal builds use the committed data packs. To regenerate them, install Python 3 and Hunspell and use the archived inputs in [Data sources](sources/README.md). FreeDict's public metadata supplies the SHA-512 digests.
 
 ```sh
 mkdir -p work/data
 cp docs/sources/eng-fra-0.1.6.tar.xz work/data/eng-fra.tar.xz
 cp docs/sources/fra-eng-0.4.1.tar.xz work/data/fra-eng.tar.xz
 curl -fL https://freedict.org/freedict-database.json -o work/data/freedict.json
-curl -fL https://raw.githubusercontent.com/wooorm/dictionaries/main/dictionaries/en-CA/index.dic -o work/data/en-CA.dic
-curl -fL https://raw.githubusercontent.com/wooorm/dictionaries/main/dictionaries/en-CA/index.aff -o work/data/en-CA.aff
-curl -fL https://raw.githubusercontent.com/wooorm/dictionaries/main/dictionaries/fr/index.dic -o work/data/fr.dic
-curl -fL https://raw.githubusercontent.com/wooorm/dictionaries/main/dictionaries/fr/index.aff -o work/data/fr.aff
-curl -fL https://raw.githubusercontent.com/hermitdave/FrequencyWords/master/content/2018/en/en_50k.txt -o work/data/en.freq
-curl -fL https://raw.githubusercontent.com/hermitdave/FrequencyWords/master/content/2018/fr/fr_50k.txt -o work/data/fr.freq
-curl -fL https://unicode.org/Public/17.0.0/emoji/emoji-test.txt -o work/data/emoji-test.txt
+tar -xzf docs/sources/typing-data.tar.gz -C work/data
 python3 scripts/build-data.py
 ```
 
-The English and French keyboard lists start with regional overrides. Common words are ranked by frequency and completions are indexed. The glide decoder ranks touch paths against a local lexicon. Bangla uses 89,370 Latin spellings from the bundled Dakshina training lexicon for ranked word candidates and glide typing. A small local list keeps familiar Bangladeshi spellings such as ভালো, and the phonetic rules cover words the lexicon lacks. The Latin original stays selectable. The asset builder reads the archived upstream Bangla word list from `docs/sources/`. The keyboard offers suggestions above the keys. Apple-only system integrations and editor-owned features such as cross-device clipboard and touch selection handles depend on the platform or host app.
+The English and French keyboard lists start with regional overrides. Common words are ranked by frequency and completions are indexed. The glide decoder ranks touch paths against a local lexicon. Bangla uses 89,370 Latin spellings from the bundled Dakshina training lexicon for ranked word candidates and glide typing. A small local list keeps familiar Bangladeshi spellings such as ভালো, and the phonetic rules cover words the lexicon lacks. The Latin original stays selectable. The asset builder reads the archived upstream Bangla word list from `docs/sources/`. The keyboard offers suggestions above the keys. Cross-device clipboard and text selection handles depend on Android and the host app.
 
 ## Device checks
 
@@ -115,6 +109,8 @@ With Character preview enabled, hold a letter without alternates and verify the 
 
 ## Signing and releases
 
+Keep reference images, private captures and personal test data in the ignored `work/` directory. Use only original Opaltype captures and icons in public screenshots and release notes. Keep third-party notices and data sources alongside the code.
+
 Keep the release signing key outside the repository and use the same key for updates. Increment `versionCode` for each release and commit the version and source before packaging.
 
 Set `ANDROID_HOME` to an SDK with Android 36 and Build Tools 36.0.0 installed. Run the release helper from a Unix shell with JDK 17 or later. The helper builds the latest commit in a temporary directory and prompts for the keystore password after the engine tests and release lint pass.
@@ -123,7 +119,7 @@ Set `ANDROID_HOME` to an SDK with Android 36 and Build Tools 36.0.0 installed. R
 scripts/package-release.sh /path/to/opaltype-release.p12 opaltype
 ```
 
-The versioned directory under `build/releases/` contains the aligned and verified APK, the source archive for the same commit, and `SHA256SUMS`. Publish all three files together so the original dictionary sources accompany the APK. The helper prints the APK signing certificate fingerprint and writes checksums for both artifacts.
+The versioned directory under `build/releases/` contains the aligned and verified APK, the source archive for the same commit, and `SHA256SUMS`. Attach all three to the same GitHub Release so the matching code, dictionary sources and licence notices accompany the APK. The helper prints the APK signing certificate fingerprint and writes checksums for both artifacts. GitHub Actions runs build and lint checks using the debug signing configuration.
 
 From the release directory, run `sha256sum -c SHA256SUMS` or `shasum -a 256 -c SHA256SUMS`. Install the signed APK in a disposable Android profile and test upgrading from the previous APK signed with the same key. Switching from a debug preview with a different key requires a fresh installation.
 

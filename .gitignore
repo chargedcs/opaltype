@@ -5,5 +5,15 @@
 build/
 local.properties
 work/
+/.codex-attachments/
+/outputs/
+/.env
+/.env.*
+*.apk
+*.aab
 *.jks
 *.keystore
+*.p12
+*.pfx
+*.pem
+*.key

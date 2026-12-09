@@ -23,7 +23,7 @@
   <img src="docs/media/keyboard-dark.png" width="43%" alt="Opaltype in Dark with the EN badge on the spacebar and the Android gesture bar">
 </p>
 
-<p align="center"><sub>Captured on an Android 37 emulator with fictional input.</sub></p>
+<p align="center"><sub>Opaltype running on an Android emulator with fictional input.</sub></p>
 
 ## Features
 
@@ -38,7 +38,9 @@
 
 ## Use the keyboard
 
-1. Install the app on Android 13 or later. Open Opaltype and tap **Enable** and turn on Opaltype in Android settings. Return to Opaltype, tap **Choose keyboard**, and select **Opaltype**.
+Opaltype requires Android 13 or later. See [Build](#build) to install from source and the [signing guide](docs/development.md#signing-and-releases) to prepare a release APK.
+
+1. Open Opaltype and tap **Enable**, then turn on Opaltype in Android settings. Return to Opaltype, tap **Choose keyboard**, and select **Opaltype**.
 2. Hold the spacebar to open the language picker, choose a one-handed layout, or open keyboard settings. In a one-handed layout, tap the arrow to return to full width. The corner of the spacebar shows the active language. Drag across the spacebar to move the cursor.
 3. Tap **◇** above the keys for Emoji, GIF, Clipboard, or Dictionary. In Dictionary, choose the direction, tap **Look up one word**, type a word, and tap a translation to insert it.
 4. Open **◇ → GIF**, choose **GIFs** or **Stickers**, and tap the search field to show the keys. Type a search and press the Return key. Hold a GIF or sticker to preview its animation, or tap to insert it. Star a result to add it to Favourites. Apps that accept the image format receive the attachment. For online results in plain text fields, tap **Insert link** above the results.
@@ -46,6 +48,10 @@
 ## Performance
 
 The typing engine uses local, indexed word lists. Media search and dictionary loading happen off the UI thread. A warmed 80-tap run in an external editor took **15 ms median** and **29 ms p95** per rendered frame on an Android 37 Cuttlefish emulator with guest software rendering. These figures describe the emulator. [Measurements and verification](docs/development.md#performance-and-verification)
+
+## Privacy
+
+Typing, word lookup and emoji search run locally. Clipboard history is optional and kept in memory. Online media sends requests to the media provider when used. Dictation starts from the mic key and uses an on-device recognizer. [Data handling and provider details](docs/development.md#editor-integration)
 
 ## Build
 
@@ -61,4 +67,4 @@ See the [development guide](docs/development.md) for upstream data, runtime priv
 
 ## License
 
-Opaltype's original work uses the [Unlicense](UNLICENSE). The bundled datasets and Gradle wrapper keep their own licenses. [Third-party notices](app/src/main/assets/licenses/NOTICE.md)
+Opaltype's original work uses the [Unlicense](UNLICENSE). Bundled fonts, datasets and the Gradle wrapper retain their respective licences. [Third-party notices](app/src/main/assets/licenses/NOTICE.md) · [Data sources](docs/sources/README.md)
