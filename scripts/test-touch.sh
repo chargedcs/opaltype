@@ -36,6 +36,6 @@ sh "$tools/apksigner" sign --ks "$scratch/test.jks" --ks-pass pass:android \
     --out "$scratch/test.apk" "$scratch/aligned.apk"
 adb install -t "$scratch/test.apk"
 trap 'adb uninstall "$package" >/dev/null; rm -rf "$scratch"' EXIT
-adb shell am instrument -w -r "$package/.TouchTest" > "$scratch/result"
+adb shell am instrument -w -r "$@" "$package/.TouchTest" > "$scratch/result"
 cat "$scratch/result"
 rg -q '^INSTRUMENTATION_CODE: -1' "$scratch/result"

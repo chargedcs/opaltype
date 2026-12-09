@@ -25,6 +25,8 @@ Across dark and light test editors, the median portrait panel tone near the sugg
 
 ## Suggestions and accents
 
+Opaltype's Typing settings include **Auto-capitalization**. Turning it off leaves Shift and Caps Lock available. [Apple’s iOS 27 keyboard settings](https://support.apple.com/en-nz/guide/iphone/iph1a9cae52c/27/ios/27)
+
 Apple's predictive-text capture informed the taller suggestion lettering. Opaltype marks the replacement that Space would commit with a neutral pill and keeps the original spelling available at the left. The pill follows the automatic correction setting. [Apple predictive text capture](https://cdsassets.apple.com/live/7WUAS350/images/ios/ios-26-iphone-17-pro-messages-predictive-text-options.png)
 
 The iPhone guide's E-key capture shows a continuous surface with one highlighted character and lettering close to the height of the letter legends. Opaltype uses a single rounded strip with flat options and follows the finger as it moves between them. [Apple accent capture](https://ipcdn-web.apple.com/assets/v2/web/a86c8bc1-f01f-419b-ad98-c5e0aecaca27)

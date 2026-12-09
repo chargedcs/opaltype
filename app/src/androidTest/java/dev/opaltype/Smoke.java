@@ -68,7 +68,6 @@ public final class Smoke extends Instrumentation {
         check(bangla.candidates("porikkha").get(0).equals("পরীক্ষা"), "Bangla typing uses packaged lexicon");
         check(bangla.candidates("boi").equals(java.util.List.of("বই", "বউ", "boi")),
                 "Bangla ranks ambiguous spellings and keeps Latin text");
-        check(bangla.glide("brishti").equals("বৃষ্টি"), "Bangla glide uses packaged lexicon");
     }
 
     private void checkMedia() throws Exception {

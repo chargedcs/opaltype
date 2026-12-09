@@ -45,11 +45,12 @@ final class KeyGrid extends LinearLayout {
     private boolean movedFromAnchor;
     private final Path trail = new Path();
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final StringBuilder trace = new StringBuilder();
     private final GlidePath glidePath = new GlidePath();
     private float downX, downY;
+    private final float[] glideX = new float[26], glideY = new float[26];
     private float glideDistanceSquared;
-    private int glideWidth, letterPointer;
+    private int glideWidth, letterPointer, glideVisits;
+    private char lastGlideKey;
     private KeyButton pendingLetter;
     private boolean trackingGlide, gliding, candidateSearch;
     private boolean landscape;
@@ -762,7 +763,10 @@ final class KeyGrid extends LinearLayout {
                 return true;
             }
         }
-        if (numbersAnchor == null) return dispatchLetters(event) || super.dispatchTouchEvent(event);
+        if (numbersAnchor == null) {
+            return dispatchLetters(event) || super.dispatchTouchEvent(event)
+                    || (action == MotionEvent.ACTION_DOWN && trackingGlide);
+        }
 
         switch (action) {
             case MotionEvent.ACTION_MOVE -> {
@@ -818,14 +822,15 @@ final class KeyGrid extends LinearLayout {
         if (action == MotionEvent.ACTION_DOWN) {
             downX = event.getX();
             downY = event.getY();
-            pendingLetter = letterAt(downX, downY);
+            pendingLetter = letterAt(downX, downY, glass.dp(3));
             letterPointer = event.getPointerId(0);
             gliding = false;
-            trackingGlide = pendingLetter != null && alternateAnchor == null && !candidateSearch && ime.glideEnabled();
+            trackingGlide = pendingLetter != null && alternateAnchor == null && ime.glideEnabled();
             if (trackingGlide) {
                 glideWidth = pendingLetter.getWidth();
                 glideDistanceSquared = 0;
-                trace.setLength(0);
+                glideVisits = 0;
+                lastGlideKey = 0;
                 glidePath.clear();
                 record(downX, downY, false);
             }
@@ -866,7 +871,7 @@ final class KeyGrid extends LinearLayout {
         }
         record(x, y, up);
         long elapsed = event.getEventTime() - event.getDownTime();
-        if (!gliding && elapsed < 370 && deliberateGlide(elapsed, up)) {
+        if (!gliding && deliberateGlide(elapsed, up)) {
             var cancel = MotionEvent.obtainNoHistory(event);
             cancel.setAction(MotionEvent.ACTION_CANCEL);
             super.dispatchTouchEvent(cancel);
@@ -879,7 +884,7 @@ final class KeyGrid extends LinearLayout {
         if (!gliding) return false;
         if (up) {
             clearGlideTrail();
-            ime.glide(trace.toString(), glidePath.turns(slop * 1.25f));
+            commitGlide();
         } else {
             trail.lineTo(x, y);
             postInvalidateOnAnimation();
@@ -888,11 +893,28 @@ final class KeyGrid extends LinearLayout {
     }
 
     private boolean deliberateGlide(long elapsed, boolean released) {
-        if (trace.length() < (released ? 2 : 3)) return false;
-        boolean crossedMultipleKeys = trace.length() >= 3;
+        if (glideVisits < (released ? 2 : 3)) return false;
+        boolean crossedMultipleKeys = glideVisits >= 3;
         float minTravel = glideWidth * .86f;
         long minTime = crossedMultipleKeys || glideDistanceSquared > glideWidth * glideWidth * 2f ? 24 : 48;
         return elapsed >= minTime && glideDistanceSquared >= minTravel * minTravel;
+    }
+
+    private void commitGlide() {
+        for (var letter : letters) {
+            int index = ((String) letter.getTag()).charAt(0) - 'a';
+            var row = (View) letter.getParent();
+            glideX[index] = row.getLeft() + letter.getLeft() + letter.getWidth() * .5f;
+            glideY[index] = row.getTop() + letter.getTop() + letter.getHeight() * .5f;
+        }
+        float pitchX = glideX['w' - 'a'] - glideX['q' - 'a'];
+        float pitchY = glideY[0] - glideY['q' - 'a'];
+        if (pitchX <= 0 || pitchY <= 0) return;
+        for (int i = 0; i < 26; i++) {
+            glideX[i] /= pitchX;
+            glideY[i] /= pitchY;
+        }
+        ime.glide(glidePath, glideX, glideY, pitchX, pitchY);
     }
 
     private void clearGlideTrail() {
@@ -933,14 +955,12 @@ final class KeyGrid extends LinearLayout {
         float dx = x - downX, dy = y - downY;
         glideDistanceSquared = Math.max(glideDistanceSquared, dx * dx + dy * dy);
         var key = letterAt(x, y);
-        if (key == null && release) key = letterAt(x, y, glass.dp(4));
-        if (key == null) return;
-        char token = ((String) key.getTag()).charAt(0);
-        glidePath.add(x, y, token);
-        if (trace.length() < 32 && (trace.length() == 0 || trace.charAt(trace.length()-1) != token)) {
-            trace.append(token);
-        } else if (release && trace.charAt(trace.length() - 1) != token) {
-            trace.setCharAt(trace.length() - 1, token);
+        if (key == null) key = letterAt(x, y, glass.dp(release ? 5 : 2));
+        char token = key == null ? 0 : ((String) key.getTag()).charAt(0);
+        glidePath.add(x, y);
+        if (token != 0 && token != lastGlideKey) {
+            glideVisits++;
+            lastGlideKey = token;
         }
     }
 

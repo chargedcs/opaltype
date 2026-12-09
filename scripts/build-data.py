@@ -6,6 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import subprocess
 import tarfile
 import unicodedata
 import xml.etree.ElementTree as ET
@@ -27,10 +28,16 @@ def words(filename):
         if re.fullmatch(r"[^\W\d_]+(?:['’-][^\W\d_]+)*", word):
             yield word.replace("’", "'")
 
-def lexicon(lang, names, regional):
-    spellings = set(words(names))
-    frequencies = (line.rsplit(" ", 1)[0] for line in
-                   (source / f"{lang}.freq").read_text().splitlines())
+def lexicon(lang, dictionary, regional):
+    spellings = set(words(f"{dictionary}.dic"))
+    frequencies = [line.rsplit(" ", 1)[0] for line in
+                   (source / f"{lang}.freq").read_text().splitlines()]
+    candidates = [w for w in frequencies if re.fullmatch(r"[^\W\d_]+", w)]
+    rejected = set(subprocess.run(
+        ["hunspell", "-w", "-i", "UTF-8", "--no-default-personal", "-d", str(source / dictionary)],
+        input="\n".join(candidates) + "\n", encoding="utf-8", capture_output=True, check=True
+    ).stdout.splitlines())
+    spellings.update(w for w in candidates if w not in rejected)
     ranked = list(dict.fromkeys([*regional, *(w for w in frequencies if w in spellings)]))
     ranked += sorted(spellings.difference(ranked))
     lines(f"{lang}.pack", ranked)
@@ -108,8 +115,8 @@ def emojis():
     lines("emoji.pack", rows)
 
 licenses.mkdir(parents=True, exist_ok=True)
-lexicon("en", "en-CA.dic", "colour favour favourite neighbour centre metre theatre cheque grey behaviour honour labour travelled cancelled".split())
-lexicon("fr", "fr.dic", "bonjour merci québec montréal dépanneur courriel clavardage fin de semaine magasiner débarbouillette".split())
+lexicon("en", "en-CA", "colour favour favourite neighbour centre metre theatre cheque grey behaviour honour labour travelled cancelled".split())
+lexicon("fr", "fr", "bonjour merci québec montréal dépanneur courriel clavardage fin de semaine magasiner débarbouillette".split())
 metadata = json.loads((source / "freedict.json").read_text())
 freedict(metadata, "eng-fra", "0.1.6")
 freedict(metadata, "fra-eng", "0.4.1")

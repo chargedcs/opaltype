@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 public final class TouchTest extends Instrumentation {
     private EditText field;
+    private boolean autocapsOff;
 
     public static final class Editor extends Activity {
         private EditText sample;
@@ -47,6 +48,7 @@ public final class TouchTest extends Instrumentation {
 
     @Override public void onCreate(Bundle options) {
         super.onCreate(options);
+        autocapsOff = "true".equals(options.getString("autocapsOff"));
         start();
     }
 
@@ -54,7 +56,8 @@ public final class TouchTest extends Instrumentation {
         var result = new Bundle();
         try {
             check();
-            result.putString("stream", "\nFast taps, rollover, glide release and accents passed.\n");
+            result.putString("stream", autocapsOff ? "\nManual Shift and lowercase typing passed with auto-caps disabled.\n"
+                    : "\nFast taps, rollover, swipe paths, spelling and accents passed.\n");
             finish(Activity.RESULT_OK, result);
         } catch (Exception | AssertionError failure) {
             result.putString("stream", android.util.Log.getStackTraceString(failure));
@@ -81,6 +84,16 @@ public final class TouchTest extends Instrumentation {
         SystemClock.sleep(1500);
 
         try {
+            if (autocapsOff) {
+                typeWord("thanks");
+                tap(find("Shift", true));
+                typeWord("hello");
+                expect("thanks Hello ");
+                reset();
+                swipeWord("helo", 0, .1f, .1f);
+                expect("hello ");
+                return;
+            }
 
             Rect a = key("a"), s = key("s");
             int y = a.centerY();
@@ -120,6 +133,31 @@ public final class TouchTest extends Instrumentation {
             expect("Hello ");
 
             reset();
+            swipeWord("good", 390, -.12f, .18f);
+            expect("Good ");
+            swipeWord("morning", 0, .10f, -.13f);
+            expect("Good morning ");
+
+            reset();
+            swipeWord("colour", 0, .13f, .16f);
+            expect("Colour ");
+
+            reset();
+            typeWord("dont");
+            typeWord("were");
+            typeWord("colouring");
+            typeWord("shell");
+            typeWord("teh");
+            expect("Don’t were colouring shell the ");
+
+            int normalType = field.getInputType();
+            runOnMainSync(() -> field.setInputType(normalType | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS));
+            reset();
+            swipeWord("helo", 0, .1f, .1f);
+            expect("hello ");
+            runOnMainSync(() -> field.setInputType(normalType));
+
+            reset();
             e = key("e");
             down = down(e.centerX(), e.centerY());
             SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout() + 120);
@@ -137,9 +175,46 @@ public final class TouchTest extends Instrumentation {
                 }
             }
             expect("Qed " + "qed ".repeat(17));
+
+            reset();
+            tap(find("Open tools", true));
+            SystemClock.sleep(240);
+            tap(find("Bilingual dictionary", true));
+            SystemClock.sleep(300);
+            tap(find("Look up one word", true));
+            SystemClock.sleep(300);
+            swipeWord("bank", 0, .13f, .16f);
+            SystemClock.sleep(150);
+            find("Look up one word, bank", true);
+            expect("");
         } finally {
             runOnMainSync(activity::finish);
         }
+    }
+
+    private void typeWord(String letters) {
+        for (char letter : letters.toCharArray()) tap(key(String.valueOf(letter)));
+        tap(find("Space, English keyboard", true));
+    }
+
+    private void swipeWord(String word, int pause, float xOffset, float yOffset) {
+        Rect start = key(word.substring(0, 1));
+        int x = start.centerX(), y = start.centerY();
+        long down = down(x, y);
+        SystemClock.sleep(pause);
+        for (int i = 1; i < word.length(); i++) {
+            if (word.charAt(i) == word.charAt(i - 1)) continue;
+            Rect next = key(word.substring(i, i + 1));
+            int nextX = next.centerX() + Math.round(xOffset * next.width());
+            int nextY = next.centerY() + Math.round(yOffset * next.height());
+            for (int sample = 1; sample <= 3; sample++) {
+                SystemClock.sleep(12);
+                send(down, MotionEvent.ACTION_MOVE, x + (nextX - x) * sample / 3, y + (nextY - y) * sample / 3);
+            }
+            x = nextX;
+            y = nextY;
+        }
+        send(down, MotionEvent.ACTION_UP, x, y);
     }
 
     private void reset() {

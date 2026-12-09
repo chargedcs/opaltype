@@ -95,12 +95,8 @@ public final class Bangla {
         return List.copyOf(result);
     }
 
-    public String glide(String trace) {
-        return glide(trace, "");
-    }
-
-    public String glide(String trace, String turns) {
-        String decoded = glideWords.glide(trace, turns);
+    public String glide(GlidePath path, float[] x, float[] y, float pitchX, float pitchY) {
+        String decoded = glideWords.glide(path, x, y, pitchX, pitchY);
         return decoded.isEmpty() ? "" : candidates(decoded).get(0);
     }
 

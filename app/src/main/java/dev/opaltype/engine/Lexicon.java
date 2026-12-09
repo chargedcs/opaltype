@@ -16,6 +16,14 @@ public final class Lexicon {
     private record Prefix(String key, Word word) {}
     private static final Pattern MARKS = Pattern.compile("\\p{M}+");
     private static final Pattern NON_LATIN = Pattern.compile("[^a-z]");
+    private static final Map<String, String> EN_CONTRACTIONS = contractions(
+            "i'm i've you're you've you'll you'd he's she's we've they've they're they'll they'd "
+            + "that's what's where's how's here's there's don't doesn't didn't isn't aren't wasn't weren't "
+            + "couldn't wouldn't shouldn't haven't hasn't hadn't mustn't y'all");
+    private static final Map<String, String> FR_CONTRACTIONS = contractions(
+            "j'ai j'avais j'aime j'étais j'espère c'est c'était d'accord d'ailleurs n'est "
+            + "n'était s'il s'ils qu'il qu'ils qu'elle qu'elles aujourd'hui");
+    private static final int CORRECTION_RANK = 8_000;
     private final Prefix[] sorted;
     private final Map<String, List<String>> prefixes = new HashMap<>();
     private final Map<Character, List<Word>> initial = new HashMap<>();
@@ -30,7 +38,9 @@ public final class Lexicon {
             String shape = NON_LATIN.matcher(folded).replaceAll("");
             if (shape.isEmpty()) continue;
             var word = new Word(text, shape, squeeze(shape), known.size());
-            initial.computeIfAbsent(shape.charAt(0), key -> new ArrayList<>()).add(word);
+            if (word.rank <= CORRECTION_RANK && text.codePoints().allMatch(Character::isLetter)) {
+                initial.computeIfAbsent(shape.charAt(0), key -> new ArrayList<>()).add(word);
+            }
             endpoints.computeIfAbsent(pair(shape.charAt(0), shape.charAt(shape.length()-1)),
                     key -> new ArrayList<>()).add(word);
             addPrefixes(text, text);
@@ -77,50 +87,78 @@ public final class Lexicon {
 
     public String correction(String input) {
         String key = input.toLowerCase(Locale.ROOT);
-        if (key.length() < 3 || key.length() > 24 || known.contains(key)) return input;
+        if (key.length() < 3 || key.length() > 24 || known.contains(key)
+                || !key.codePoints().allMatch(Character::isLetter)
+                || input.substring(1).codePoints().anyMatch(Character::isUpperCase)) return input;
         String query = fold(key);
         int best = Integer.MAX_VALUE;
+        int runnerUp = Integer.MAX_VALUE;
         String corrected = input;
-        int[] workspace = new int[(query.length()+1)*3];
         for (var word : initial.getOrDefault(query.charAt(0), List.of())) {
-            if (Math.abs(query.length()-word.shape.length()) > 1) continue;
-            int distance = distance(word.shape, query, workspace);
-            if (distance > 1 || (distance == 1 && query.length() <= 3)) continue;
-            int score = 16_000*distance + word.rank;
+            int edit = editCost(query, word.shape);
+            if (edit < 0 || (edit >= 2 && query.length() <= 3)) continue;
+            int score = 4_000 * edit + word.rank;
             if (score < best) {
+                runnerUp = best;
                 best = score;
                 corrected = word.text;
-            }
+            } else runnerUp = Math.min(runnerUp, score);
         }
-        return corrected;
+        return runnerUp - best >= 350 ? corrected : input;
     }
 
-    public String glide(String input) {
-        return glide(input, "");
+    public boolean knows(String input) {
+        return known.contains(input.toLowerCase(Locale.ROOT));
     }
 
-    public String glide(String input, String turns) {
-        String path = squeeze(input);
-        if (path.length() < 2) return "";
-        var words = endpoints.getOrDefault(pair(path.charAt(0), path.charAt(path.length()-1)), List.of());
-        int[] workspace = new int[(Math.max(path.length(), turns.length())+1)*3];
-        int limit = Math.max(2, path.length()/2);
-        boolean hasTurns = !turns.isEmpty();
-        int best = Integer.MAX_VALUE;
+    private static int editCost(String query, String word) {
+        int difference = query.length() - word.length();
+        if (Math.abs(difference) > 1) return -1;
+        int shared = Math.min(query.length(), word.length());
+        int index = 0;
+        while (index < shared && query.charAt(index) == word.charAt(index)) index++;
+        if (index == shared) return difference == 0 ? 0 : 2;
+        if (difference > 0) return query.regionMatches(index + 1, word, index, shared - index) ? 2 : -1;
+        if (difference < 0) return word.regionMatches(index + 1, query, index, shared - index) ? 2 : -1;
+        if (index + 1 < shared && query.charAt(index + 1) == word.charAt(index)
+                && query.charAt(index) == word.charAt(index + 1)
+                && query.regionMatches(index + 2, word, index + 2, shared - index - 2)) return 1;
+        return query.regionMatches(index + 1, word, index + 1, shared - index - 1) ? 2 : -1;
+    }
+
+    public static String contraction(String input, boolean french) {
+        if (input.isEmpty() || input.substring(1).codePoints().anyMatch(Character::isUpperCase)) return null;
+        return (french ? FR_CONTRACTIONS : EN_CONTRACTIONS).get(input.toLowerCase(Locale.ROOT));
+    }
+
+    private static Map<String, String> contractions(String words) {
+        // Pairs such as its/it's, were/we're, well/we'll and wont/won't need context.
+        var spellings = new HashMap<String, String>();
+        for (String word : words.split(" ")) spellings.put(word.replace("'", ""), word);
+        return Map.copyOf(spellings);
+    }
+
+    public String glide(GlidePath path, float[] x, float[] y, float pitchX, float pitchY) {
+        if (!path.hasMovement()) return "";
+        var match = path.match(x, y, pitchX, pitchY);
+        float best = 1.20f;
         String result = "";
-        for (var word : words) {
-            String shape = word.gesture;
-            boolean tracedTurns = hasTurns && shape.equals(turns);
-            if (word.rank > 32_000 && best < Integer.MAX_VALUE && !tracedTurns) continue;
-            int lengthDifference = Math.abs(shape.length() - path.length());
-            if (shape.length() < 2 || (lengthDifference > limit && !tracedTurns)) continue;
-            int difference = distance(shape, path, workspace);
-            if (difference > limit && !tracedTurns) continue;
-            int score = hasTurns ? difference * 1_800 + lengthDifference * 300
-                    : difference * 5_000 + lengthDifference * 650;
-            score += Math.min(word.rank, 20_000)/8;
-            if (hasTurns && score < best && !tracedTurns) score += distance(shape, turns, workspace) * 5_000;
-            if (score < best) { best = score; result = word.text; }
+        for (int first = 0; first < 26; first++) {
+            float startError = match.endpoint(first, true);
+            if (startError > 1.44f) continue;
+            for (int last = 0; last < 26; last++) {
+                float endpointError = startError + match.endpoint(last, false);
+                if (endpointError > 1.55f) continue;
+                float endpointPenalty = endpointError * .46f;
+                for (var word : endpoints.getOrDefault(pair((char) ('a' + first), (char) ('a' + last)), List.of())) {
+                    float score = match.score(word.gesture) + endpointPenalty
+                            + .014f * (float) Math.log1p(word.rank) + .014f * word.gesture.length();
+                    if (score < best) {
+                        best = score;
+                        result = word.text;
+                    }
+                }
+            }
         }
         return result;
     }
@@ -140,23 +178,4 @@ public final class Lexicon {
         return result.toString();
     }
 
-    // Three reusable rows are sufficient for adjacent transpositions.
-    private static int distance(String word, String query, int[] rows) {
-        int width = query.length()+1;
-        for (int j=0; j<width; j++) rows[j] = j;
-        for (int i=1; i<=word.length(); i++) {
-            int row = (i%3)*width, prev = ((i-1)%3)*width;
-            rows[row] = i;
-            for (int j=1; j<width; j++) {
-                int cost = word.charAt(i-1) == query.charAt(j-1) ? 0 : 1;
-                rows[row+j] = Math.min(rows[prev+j-1] + cost,
-                        Math.min(rows[prev+j] + 1, rows[row+j-1] + 1));
-                if (i>1 && j>1 && word.charAt(i-1)==query.charAt(j-2) &&
-                        word.charAt(i-2)==query.charAt(j-1)) {
-                    rows[row+j] = Math.min(rows[row+j], rows[((i-2)%3)*width+j-2]+1);
-                }
-            }
-        }
-        return rows[(word.length()%3)*width+width-1];
-    }
 }

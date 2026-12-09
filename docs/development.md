@@ -8,7 +8,7 @@ Imported files belong to the app and are limited to GIF, PNG, WebP and JPEG, up 
 
 ## Dependencies and data
 
-JDK 17 and Android SDK 36 are required to build. Use Python 3 for data regeneration. The two FreeDict source archives are provided alongside the project for redistribution. Their stock public metadata publishes the source URLs and SHA-512 digests.
+JDK 17 and Android SDK 36 are required to build. Use Python 3 and Hunspell for data regeneration. The two FreeDict source archives are provided alongside the project for redistribution. Their stock public metadata publishes the source URLs and SHA-512 digests.
 
 ```sh
 mkdir -p work/data
@@ -16,7 +16,9 @@ cp docs/sources/eng-fra-0.1.6.tar.xz work/data/eng-fra.tar.xz
 cp docs/sources/fra-eng-0.4.1.tar.xz work/data/fra-eng.tar.xz
 curl -fL https://freedict.org/freedict-database.json -o work/data/freedict.json
 curl -fL https://raw.githubusercontent.com/wooorm/dictionaries/main/dictionaries/en-CA/index.dic -o work/data/en-CA.dic
+curl -fL https://raw.githubusercontent.com/wooorm/dictionaries/main/dictionaries/en-CA/index.aff -o work/data/en-CA.aff
 curl -fL https://raw.githubusercontent.com/wooorm/dictionaries/main/dictionaries/fr/index.dic -o work/data/fr.dic
+curl -fL https://raw.githubusercontent.com/wooorm/dictionaries/main/dictionaries/fr/index.aff -o work/data/fr.aff
 curl -fL https://raw.githubusercontent.com/hermitdave/FrequencyWords/master/content/2018/en/en_50k.txt -o work/data/en.freq
 curl -fL https://raw.githubusercontent.com/hermitdave/FrequencyWords/master/content/2018/fr/fr_50k.txt -o work/data/fr.freq
 curl -fL https://unicode.org/Public/17.0.0/emoji/emoji-test.txt -o work/data/emoji-test.txt
@@ -60,7 +62,7 @@ With gesture navigation active, glide through H, E, L and O for `hello`. A singl
 
 On a disposable emulator, select Opaltype with English and glide typing enabled and run `scripts/test-touch.sh` with JDK 17, Android SDK 36 and Build Tools 36.0.0. This opens a separate test editor and injects overlapping thumb taps, an accidental slide, fast glide releases, a long-press accent and a 72-keystroke burst. The normal smoke test also verifies that Android can load the adaptive launcher icon's monochrome layer.
 
-The decoder keeps both the visited keys and the keys at changes in direction. Bends help rank potential words when a finger crosses extra keys between letters. On a warmed JVM, four sample lookups across the English and French assets measured 0.27 ms p95 with or without bend scoring. This measures only dictionary lookup on the development host.
+The decoder samples the touch path by distance and compares it with each candidate word's path across the current key centres. Nearby start and end keys remain eligible. Check glides after a brief pause on the first key, at the edge of the last key, and in prose fields that disable inline suggestions.
 
 ### Punctuation check
 
@@ -99,7 +101,7 @@ The optional KLIPY integration uses its published search, posts, and register-sh
 
 A 720 × 1348 Android 37 Cuttlefish guest with 2 vCPUs and guest SwiftShader ran the signed debug build. After opening the stock Messaging editor and warming the keyboard, 80 synthetic taps produced 77 reported frames. Android `gfxinfo` reported 15 ms median and 29 ms p95. The median and p95 exclude app startup. The JVM benchmark with 48,240 English words measured about 0.21 ms p95 per two queries on the test host for the glide decoder. Run `tests/EngineBenchmark.java` with the engine classes and project root as the working directory to repeat the JVM measurements.
 
-Typing computes prefix completions once on the main thread and checks spelling once on the language worker after the existing typing debounce. The worker skips queued requests whose composition has already changed. In a warmed JVM comparison using twelve English misspellings with no prefix matches, 2,000 alternating samples per pass gave about 0.93 ms p95 for the former two checks and 0.47 ms for the single check. This measured dictionary work only, excluding debounce, Android event delivery, and drawing.
+Typing computes prefix completions on the main thread and debounces spelling suggestions on the language worker. If a word is committed before the worker returns, the same bounded spelling check runs at commit. The word list includes attested inflections validated by Hunspell. Common unambiguous contractions receive their apostrophe even when Space follows immediately. Known spellings and words with a typed apostrophe are preserved.
 
 The build and lint passed for debug and release. An Android keyboard check verified `porikkha` → `পরীক্ষা`, selection of the second candidate `বউ` for `boi`, and gliding `dui` → `দুই`. Cuttlefish verified typing in three languages, an English glide, composition across hide/show, and translations inserted in both directions. The smoke runner checked the bundled emoji, local GIF import and Android content-URI readback, and saved references with a fixture. Live KLIPY requests need an API key. Dictation depends on a compatible on-device recognizer.
 

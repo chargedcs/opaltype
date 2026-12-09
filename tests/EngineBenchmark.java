@@ -27,8 +27,10 @@ public final class EngineBenchmark {
                 + lexicon.complete("colou").size() + lexicon.complete("the").size(), 3);
         measure("spelling", () -> lexicon.correction("cluod").length()
                 + lexicon.correction("nighbour").length(), 2);
-        measure("glide", () -> lexicon.glide("bvbonjuiur").length()
-                + lexicon.glide("coloiur").length(), 2);
+        var hello = TypingTest.swipe("helo");
+        var colour = TypingTest.swipe("colour");
+        measure("glide", () -> lexicon.glide(hello, TypingTest.KEY_X, TypingTest.KEY_Y, 1, 1).length()
+                + lexicon.glide(colour, TypingTest.KEY_X, TypingTest.KEY_Y, 1, 1).length(), 2);
     }
 
     private static void measure(String label, IntSupplier action, int calls) {

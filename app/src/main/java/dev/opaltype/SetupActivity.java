@@ -119,6 +119,7 @@ public final class SetupActivity extends Activity {
         toggle(typing, "Haptic feedback", "haptics", true);
         toggle(typing, "Key clicks", "sound", false);
         toggle(typing, "Character preview", "character_preview", true);
+        toggle(typing, "Auto-capitalization", "autocapitalize", true);
         toggle(typing, "Automatic correction", "autocorrect", true);
         toggle(typing, "Smart punctuation", "smart_punctuation", true);
         toggle(typing, "Glide typing", "glide", true);

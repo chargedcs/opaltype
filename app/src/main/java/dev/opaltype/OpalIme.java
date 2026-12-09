@@ -48,6 +48,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import dev.opaltype.engine.Bangla;
+import dev.opaltype.engine.GlidePath;
 import dev.opaltype.engine.Lexicon;
 
 import java.util.ArrayDeque;
@@ -109,7 +110,7 @@ public final class OpalIme extends InputMethodService {
     private int dictationRevision;
     private final Runnable expireCompanionReply = this::clearCompanionReply;
     private List<String> candidates = List.of();
-    private boolean sensitive, privateEditor, simpleField, locked, shifted, rail, wasSpace;
+    private boolean sensitive, privateEditor, literalField, simpleField, locked, shifted, rail, wasSpace;
     private String spacedWord = "";
     private int spacedWordEnd = -1;
     private boolean spacedWordWasGlided;
@@ -249,12 +250,12 @@ public final class OpalIme extends InputMethodService {
                 (type == InputType.TYPE_CLASS_NUMBER && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD);
         privateEditor = sensitive || (info.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0;
         if (privateEditor) dismissClipboardOffer();
-        simpleField = info.inputType == InputType.TYPE_NULL || type != InputType.TYPE_CLASS_TEXT ||
+        literalField = info.inputType == InputType.TYPE_NULL || type != InputType.TYPE_CLASS_TEXT ||
                 (variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
                  variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS ||
                  variation == InputType.TYPE_TEXT_VARIATION_URI ||
-                 variation == InputType.TYPE_TEXT_VARIATION_FILTER) ||
-                (info.inputType & InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0;
+                 variation == InputType.TYPE_TEXT_VARIATION_FILTER);
+        simpleField = literalField || (info.inputType & InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0;
         selectionStart = info.initialSelStart;
         selectionEnd = info.initialSelEnd;
         clearComposition();
@@ -581,7 +582,7 @@ public final class OpalIme extends InputMethodService {
     String languageLabel() { return language.label; }
     String spaceLabel() { return language.title; }
     boolean glideEnabled() {
-        return editor != null && !privateEditor && !simpleField &&
+        return editor != null && !privateEditor && (!literalField || panel.searching()) &&
                 prefs.getBoolean("glide", true) && (language == Language.BN || lexicon() != null);
     }
 
@@ -962,15 +963,22 @@ public final class OpalIme extends InputMethodService {
         ic.sendKeyEvent(new KeyEvent(now,now,KeyEvent.ACTION_UP,code,0,state));
     }
 
-    void glide(String trace, String turns) {
-        if (trace.length() < 2 || panel.isOpen()) return;
+    void glide(GlidePath path, float[] x, float[] y, float pitchX, float pitchY) {
+        if (panel.isOpen() && !panel.searching()) return;
         var ic = getCurrentInputConnection();
         if (ic == null) return;
         var model = lexicon();
-        String decoded = language == Language.BN ? bangla.glide(trace, turns)
-                : model == null ? "" : model.glide(trace, turns);
+        String decoded = language == Language.BN ? bangla.glide(path, x, y, pitchX, pitchY)
+                : model == null ? "" : model.glide(path, x, y, pitchX, pitchY);
         if (decoded.isEmpty()) return;
+        if (panel.searching()) {
+            panel.appendDictation(decoded);
+            consumeShift();
+            return;
+        }
+        boolean afterTypedWord = composing.length() != 0;
         flush(false);
+        if (afterTypedWord) ic.commitText(" ", 1);
         String value = language != Language.BN && uppercase() ? matchCase("A", decoded) : decoded;
         commitWordAndSpace(ic, value, true);
         previousWord = value.toLowerCase(Locale.ROOT);
@@ -1012,6 +1020,10 @@ public final class OpalIme extends InputMethodService {
             output = bangla.candidates(raw).get(0);
         } else if (allowCorrection) {
             String replacement = automaticReplacement(raw);
+            var model = lexicon();
+            if (replacement == null && model != null && allowsCorrection()) {
+                replacement = matchCase(raw, model.correction(raw));
+            }
             if (replacement != null) output = replacement;
             if (!raw.equals(output)) {
                 correctedFrom = displayApostrophes(raw);
@@ -1121,14 +1133,22 @@ public final class OpalIme extends InputMethodService {
     }
 
     private String automaticReplacement(String raw) {
-        if (raw.isEmpty() || privateEditor || simpleField || language == Language.BN ||
-                !prefs.getBoolean("autocorrect", true)) return null;
+        if (raw.isEmpty() || !allowsCorrection()) return null;
         String replacement = prefs.getString("replace:" + raw.toLowerCase(Locale.ROOT), null);
         if (replacement == null && raw.equalsIgnoreCase("omw")) replacement = "On my way!";
+        var model = lexicon();
+        if (replacement == null && (model == null || !model.knows(raw))) {
+            String contraction = Lexicon.contraction(raw, language == Language.FR);
+            if (contraction != null) replacement = matchCase(raw, contraction);
+        }
         if (replacement == null && predictionInput.equals(raw)) {
             replacement = predictionCorrection;
         }
         return raw.equals(replacement) ? null : replacement;
+    }
+
+    private boolean allowsCorrection() {
+        return !privateEditor && !simpleField && language != Language.BN && prefs.getBoolean("autocorrect", true);
     }
 
     private String candidateAt(int index, String automatic) {
@@ -1188,6 +1208,7 @@ public final class OpalIme extends InputMethodService {
     }
 
     private boolean wantsCapitals() {
+        if (!prefs.getBoolean("autocapitalize", true) || simpleField || sensitive) return false;
         var ic = getCurrentInputConnection();
         if (editor == null || ic == null || (editor.inputType & InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_TEXT) {
             return false;
