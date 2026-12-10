@@ -15,7 +15,7 @@
   <a href="#performance">Performance</a> ·
   <a href="#build">Build</a> ·
   <a href="docs/development.md">Development</a> ·
-  <a href="#license">License</a>
+  <a href="#license">Licence</a>
 </p>
 
 <p align="center">
@@ -65,6 +65,6 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 See the [development guide](docs/development.md) for upstream data, runtime privacy, device checks, and signing.
 
-## License
+## Licence
 
 Opaltype's original work uses the [Unlicense](UNLICENSE). Bundled fonts, datasets and the Gradle wrapper retain their respective licences. [Third-party notices](app/src/main/assets/licenses/NOTICE.md) · [Data sources](docs/sources/README.md)
