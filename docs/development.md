@@ -124,3 +124,25 @@ The versioned directory under `build/releases/` contains the aligned and verifie
 From the release directory, run `sha256sum -c SHA256SUMS` or `shasum -a 256 -c SHA256SUMS`. Install the signed APK in a disposable Android profile and test upgrading from the previous APK signed with the same key. Switching from a debug preview with a different key requires a fresh installation.
 
 The 0.1.24 to 0.1.25 upgrade check used a disposable signing key. Both source archives matched the commits that built the APKs. After the upgrade, Dark mode remained selected. An imported GIF and a starred Noto GIF both appeared in Favourites and decoded as animations in a receiving editor while the device was offline.
+
+### Release format
+
+Keep published releases minimalist and Obtainium-friendly:
+
+- **Tag:** `v<version>` on `master` (for example `v0.1.30`, matching `versionName` in `app/build.gradle`)
+- **Title:** `Opaltype <version>` (for example `Opaltype 0.1.30`)
+- **Assets:** `Opaltype-<version>.apk`, `Opaltype-<version>-source.tar.gz`, and `SHA256SUMS` from `build/releases/Opaltype-<version>/` (attach only one `.apk` asset so Obtainium picks it automatically)
+- **Options:** Copy the release title and notes into the tag message; leave pre-release unchecked for normal releases
+- **Notes structure:**
+
+```markdown
+<Release summary> for Android 13+ (`versionCode` <N>).
+
+### Highlights
+- <Key changes or features>
+
+### Assets
+- `Opaltype-<version>.apk` — signed release APK
+- `Opaltype-<version>-source.tar.gz` — matching source archive (`<short-commit>`)
+- `SHA256SUMS` — SHA-256 checksums (`sha256sum -c SHA256SUMS`)
+```
