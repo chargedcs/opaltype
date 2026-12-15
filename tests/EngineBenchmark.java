@@ -31,6 +31,14 @@ public final class EngineBenchmark {
         var colour = TypingTest.swipe("colour");
         measure("glide", () -> lexicon.glide(hello, TypingTest.KEY_X, TypingTest.KEY_Y, 1, 1).length()
                 + lexicon.glide(colour, TypingTest.KEY_X, TypingTest.KEY_Y, 1, 1).length(), 2);
+        float[] weights = new float[26];
+        measure("nextLetters", () -> Math.round((lexicon.nextLetters("th", weights)
+                + lexicon.nextLetters("the", weights) + lexicon.nextLetters("colo", weights) + 1f) * 100f), 3);
+        float[] tx = {TypingTest.KEY_X['t' - 'a'], TypingTest.KEY_X['g' - 'a'] + 0.45f, TypingTest.KEY_X['e' - 'a']};
+        float[] ty = {TypingTest.KEY_Y['t' - 'a'], TypingTest.KEY_Y['g' - 'a'], TypingTest.KEY_Y['e' - 'a']};
+        measure("spatial correction", () -> lexicon.correction("rhe").length()
+                + lexicon.correction("becuase").length()
+                + lexicon.correction("tge", tx, ty, TypingTest.KEY_X, TypingTest.KEY_Y).length(), 3);
     }
 
     private static void measure(String label, IntSupplier action, int calls) {

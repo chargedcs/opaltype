@@ -122,6 +122,10 @@ public final class OpalIme extends InputMethodService {
     private String correctedFrom = "", correctedTo = "";
     private TextView[] candidateViews;
     private Runnable pendingSuggestions;
+    private final float[] tapX = new float[40], tapY = new float[40];
+    private final float[] keyX = new float[26], keyY = new float[26];
+    private int tapCount;
+    private boolean hasTapCoords = true, hasKeyLayout, suppressFeedback;
     private WindowManager windowManager;
     private PopupWindow languagePopup;
     private record TypingKeys(int symbols, boolean shifted, boolean locked, long shiftTime) {}
@@ -171,7 +175,7 @@ public final class OpalIme extends InputMethodService {
         clearPanelMotion();
         cancelHandMotion();
         glass = new Glass(this);
-        root = new LinearLayout(this);
+        root = new KeyboardRoot(this);
         root.setMotionEventSplittingEnabled(true);
         GlassMotion.preferSmoothMotion(root);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -739,14 +743,20 @@ public final class OpalIme extends InputMethodService {
     }
 
     void character(String token) {
-        typeCharacter(uppercase() && !token.startsWith(".") ? token.toUpperCase(Locale.ROOT) : token);
+        typeCharacter(uppercase() && !token.startsWith(".") ? token.toUpperCase(Locale.ROOT) : token,
+                false, 0f, 0f, null, null);
     }
 
     void capitalCharacter(String token) {
-        typeCharacter(token.toUpperCase(Locale.ROOT));
+        typeCharacter(token.toUpperCase(Locale.ROOT), false, 0f, 0f, null, null);
     }
 
-    private void typeCharacter(String text) {
+    void typedLetter(String token, boolean forceCapital, float nx, float ny, float[] kx, float[] ky) {
+        String text = (forceCapital || uppercase()) ? token.toUpperCase(Locale.ROOT) : token;
+        typeCharacter(text, true, nx, ny, kx, ky);
+    }
+
+    private void typeCharacter(String text, boolean recordCoords, float nx, float ny, float[] kx, float[] ky) {
         feedback();
         if (panel.searching()) {
             panel.append(text);
@@ -762,6 +772,18 @@ public final class OpalIme extends InputMethodService {
         correctedFrom = correctedTo = "";
         if (!sensitive && !simpleField && word && composing.length() < 40) {
             clearSpacedWord();
+            if (recordCoords && hasTapCoords && tapCount == composing.length() && tapCount < tapX.length) {
+                tapX[tapCount] = nx;
+                tapY[tapCount] = ny;
+                tapCount++;
+                if (kx != null && ky != null) {
+                    System.arraycopy(kx, 0, keyX, 0, 26);
+                    System.arraycopy(ky, 0, keyY, 0, 26);
+                    hasKeyLayout = true;
+                }
+            } else {
+                hasTapCoords = false;
+            }
             composing.append(text);
             showComposition(ic);
             updateCandidates();
@@ -897,10 +919,13 @@ public final class OpalIme extends InputMethodService {
         }
         if (composing.length() > 0) {
             composing.setLength(composing.offsetByCodePoints(composing.length(), -1));
+            tapCount = Math.min(tapCount, composing.length());
             showComposition(ic);
             if (composing.length() == 0) {
                 ic.finishComposingText();
                 compositionAcknowledged = false;
+                tapCount = 0;
+                hasTapCoords = true;
             }
             clearSpacedWord();
             updateCandidates();
@@ -963,18 +988,18 @@ public final class OpalIme extends InputMethodService {
         ic.sendKeyEvent(new KeyEvent(now,now,KeyEvent.ACTION_UP,code,0,state));
     }
 
-    void glide(GlidePath path, float[] x, float[] y, float pitchX, float pitchY) {
-        if (panel.isOpen() && !panel.searching()) return;
+    boolean glide(GlidePath path, float[] x, float[] y, float pitchX, float pitchY) {
+        if (panel.isOpen() && !panel.searching()) return false;
         var ic = getCurrentInputConnection();
-        if (ic == null) return;
+        if (ic == null) return false;
         var model = lexicon();
         String decoded = language == Language.BN ? bangla.glide(path, x, y, pitchX, pitchY)
                 : model == null ? "" : model.glide(path, x, y, pitchX, pitchY);
-        if (decoded.isEmpty()) return;
+        if (decoded.isEmpty()) return false;
         if (panel.searching()) {
             panel.appendDictation(decoded);
             consumeShift();
-            return;
+            return true;
         }
         boolean afterTypedWord = composing.length() != 0;
         flush(false);
@@ -985,6 +1010,7 @@ public final class OpalIme extends InputMethodService {
         shifted = false;
         grid.updateShift();
         updateCandidates();
+        return true;
     }
 
     private void showComposition(InputConnection ic) {
@@ -1022,7 +1048,10 @@ public final class OpalIme extends InputMethodService {
             String replacement = automaticReplacement(raw);
             var model = lexicon();
             if (replacement == null && model != null && allowsCorrection()) {
-                replacement = matchCase(raw, model.correction(raw));
+                boolean coords = hasTapCoords && hasKeyLayout && tapCount == raw.length();
+                replacement = matchCase(raw, coords
+                        ? model.correction(raw, tapX, tapY, keyX, keyY)
+                        : model.correction(raw));
             }
             if (replacement != null) output = replacement;
             if (!raw.equals(output)) {
@@ -1085,7 +1114,26 @@ public final class OpalIme extends InputMethodService {
         composing.setLength(0);
         compositionAcknowledged = false;
         predictionInput = predictionCorrection = "";
+        tapCount = 0;
+        hasTapCoords = true;
         queryRevision++;
+    }
+
+    int composingLength() {
+        return composing.length();
+    }
+
+    boolean fillNextLetters(float[] outWeights, float[] outEndWeight) {
+        if (privateEditor || simpleField || panel.searching()) return false;
+        String raw = composing.toString();
+        if (language == Language.BN) {
+            outEndWeight[0] = raw.isEmpty() ? 0f : bangla.nextLetters(raw, outWeights);
+            return true;
+        }
+        var model = lexicon();
+        if (model == null) return false;
+        outEndWeight[0] = model.nextLetters(raw, outWeights);
+        return true;
     }
 
     private Lexicon lexicon() { return language == Language.EN ? english : language == Language.FR ? french : null; }
@@ -1114,9 +1162,14 @@ public final class OpalIme extends InputMethodService {
                     if (!top.contains(output)) top.add(output);
                     if (top.size() == 3) break;
                 }
+                final float[] txSnap = hasTapCoords && hasKeyLayout && tapCount == raw.length()
+                        ? java.util.Arrays.copyOf(tapX, tapCount) : null;
+                final float[] tySnap = txSnap != null ? java.util.Arrays.copyOf(tapY, tapCount) : null;
+                final float[] kxSnap = txSnap != null ? java.util.Arrays.copyOf(keyX, 26) : null;
+                final float[] kySnap = txSnap != null ? java.util.Arrays.copyOf(keyY, 26) : null;
                 pendingSuggestions = () -> languageWorker.execute(() -> {
                     if (revision != queryRevision) return;
-                    String correction = matchCase(raw, model.correction(raw));
+                    String correction = matchCase(raw, model.correction(raw, txSnap, tySnap, kxSnap, kySnap));
                     main.post(() -> {
                         if (revision != queryRevision || correction.equals(raw)) return;
                         predictionInput = raw;
@@ -1216,8 +1269,18 @@ public final class OpalIme extends InputMethodService {
         return ic.getCursorCapsMode(editor.inputType) != 0;
     }
 
-    private void feedback() {
-        if (grid == null) return;
+    void runWithoutFeedback(Runnable action) {
+        boolean previous = suppressFeedback;
+        suppressFeedback = true;
+        try {
+            action.run();
+        } finally {
+            suppressFeedback = previous;
+        }
+    }
+
+    void feedback() {
+        if (suppressFeedback || grid == null) return;
         if (prefs.getBoolean("haptics", true)) grid.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
         if (prefs.getBoolean("sound", false)) {
             getSystemService(android.media.AudioManager.class)
@@ -1546,5 +1609,55 @@ public final class OpalIme extends InputMethodService {
 
     void toast(String message) {
         android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show();
+    }
+
+    private final class KeyboardRoot extends LinearLayout {
+        private boolean forwardingToGrid;
+
+        KeyboardRoot(Context context) {
+            super(context);
+        }
+
+        @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+            int action = event.getActionMasked();
+            if (action == android.view.MotionEvent.ACTION_DOWN) {
+                forwardingToGrid = false;
+                if (grid != null && keyArea != null && keyArea.getVisibility() == View.VISIBLE
+                        && grid.getWidth() > 0 && grid.getHeight() > 0) {
+                    float x = event.getX();
+                    float y = event.getY();
+                    int gLeft = keyArea.getLeft() + grid.getLeft();
+                    int gTop = keyArea.getTop() + grid.getTop();
+                    int gRight = gLeft + grid.getWidth();
+                    int gBottom = gTop + grid.getHeight();
+                    boolean inLeftGutter = x < gLeft;
+                    boolean inRightGutter = x >= gRight;
+                    if ((inLeftGutter || inRightGutter) && y >= gTop && y < gBottom) {
+                        boolean blockedByRestore = restoreWidth != null
+                                && restoreWidth.getVisibility() == View.VISIBLE
+                                && ((side > 0 && inLeftGutter) || (side < 0 && inRightGutter));
+                        if (!blockedByRestore) forwardingToGrid = true;
+                    }
+                }
+            }
+            if (forwardingToGrid) {
+                if (grid == null || keyArea == null) {
+                    forwardingToGrid = false;
+                    return super.dispatchTouchEvent(event);
+                }
+                int gLeft = keyArea.getLeft() + grid.getLeft();
+                int gTop = keyArea.getTop() + grid.getTop();
+                var copy = android.view.MotionEvent.obtain(event);
+                copy.offsetLocation(-gLeft, -gTop);
+                boolean handled = grid.dispatchTouchEvent(copy);
+                copy.recycle();
+                if (action == android.view.MotionEvent.ACTION_UP
+                        || action == android.view.MotionEvent.ACTION_CANCEL) {
+                    forwardingToGrid = false;
+                }
+                return handled;
+            }
+            return super.dispatchTouchEvent(event);
+        }
     }
 }

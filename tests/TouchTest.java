@@ -176,6 +176,68 @@ public final class TouchTest extends Instrumentation {
             }
             expect("Qed " + "qed ".repeat(17));
 
+            // Inter-row gap tap between 'w' and 's' resolves to 'w'.
+            reset();
+            Rect w = key("w");
+            Rect sRow = key("s");
+            tapPoint(w.centerX(), w.bottom + Math.max(1, (sRow.top - w.bottom) / 2));
+            expect("W");
+
+            // Inter-key gap tap between 'a' and 's' still registers a letter.
+            reset();
+            tapPoint((a.right + s.left) / 2, a.centerY());
+            String gapResult = text();
+            if (!gapResult.equals("A") && !gapResult.equals("S")) {
+                throw new AssertionError("Expected A or S for gap tap, got [" + gapResult + "]");
+            }
+
+            // Left-of-'a' gutter tap registers 'a'.
+            reset();
+            tapPoint(Math.max(1, a.left - 8), a.centerY());
+            expect("A");
+
+            // 3-key rollover (t -> h -> e -> Space).
+            reset();
+            rolloverWord("the");
+            expect("The ");
+
+            // Shift + letter chord.
+            reset();
+            typeWord("hi");
+            Rect shift = find("Shift", true);
+            Rect b = key("b");
+            long shiftDown = down(shift.centerX(), shift.centerY());
+            SystemClock.sleep(12);
+            int p2 = 1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT;
+            send(shiftDown, MotionEvent.ACTION_POINTER_DOWN | p2,
+                    shift.centerX(), shift.centerY(), b.centerX(), b.centerY());
+            SystemClock.sleep(12);
+            send(shiftDown, MotionEvent.ACTION_POINTER_UP | p2,
+                    shift.centerX(), shift.centerY(), b.centerX(), b.centerY());
+            send(shiftDown, MotionEvent.ACTION_UP, shift.centerX(), shift.centerY());
+            expect("Hi B");
+
+            // Spacebar 12dp micro-roll commits a space instead of moving the cursor.
+            reset();
+            tap(key("a"));
+            Rect space = find("Space, English keyboard", true);
+            float density = getTargetContext().getResources().getDisplayMetrics().density;
+            int rollDx = Math.round(12 * density);
+            long spaceDown = down(space.centerX(), space.centerY());
+            SystemClock.sleep(15);
+            send(spaceDown, MotionEvent.ACTION_MOVE, space.centerX() + rollDx, space.centerY());
+            send(spaceDown, MotionEvent.ACTION_UP, space.centerX() + rollDx, space.centerY());
+            tap(key("b"));
+            expect("A b");
+
+            // Short downward thumb drift on a letter still commits the letter.
+            reset();
+            down = down(a.centerX(), a.centerY());
+            SystemClock.sleep(15);
+            send(down, MotionEvent.ACTION_MOVE, a.centerX(), a.bottom + 4);
+            send(down, MotionEvent.ACTION_UP, a.centerX(), a.bottom + 4);
+            expect("A");
+
             reset();
             tap(find("Open tools", true));
             SystemClock.sleep(240);
@@ -225,13 +287,40 @@ public final class TouchTest extends Instrumentation {
         SystemClock.sleep(180);
     }
 
-    private void expect(String expected) {
+    private String text() {
         SystemClock.sleep(180);
         var actual = new AtomicReference<String>();
         runOnMainSync(() -> actual.set(field.getText().toString()));
-        if (!expected.equals(actual.get())) {
-            throw new AssertionError("Expected [" + expected + "], got [" + actual.get() + "]");
+        return actual.get();
+    }
+
+    private void expect(String expected) {
+        String actual = text();
+        if (!expected.equals(actual)) {
+            throw new AssertionError("Expected [" + expected + "], got [" + actual + "]");
         }
+    }
+
+    private void tapPoint(int x, int y) {
+        long down = down(x, y);
+        SystemClock.sleep(12);
+        send(down, MotionEvent.ACTION_UP, x, y);
+    }
+
+    private void rolloverWord(String word) {
+        Rect[] rects = new Rect[word.length() + 1];
+        for (int i = 0; i < word.length(); i++) rects[i] = key(String.valueOf(word.charAt(i)));
+        rects[word.length()] = find("Space, English keyboard", true);
+        int x0 = rects[0].centerX(), y0 = rects[0].centerY();
+        long t0 = down(x0, y0);
+        SystemClock.sleep(12);
+        for (int i = 1; i < rects.length; i++) {
+            int pIdx = 1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT;
+            send(t0, MotionEvent.ACTION_POINTER_DOWN | pIdx, x0, y0, rects[i].centerX(), rects[i].centerY());
+            SystemClock.sleep(10);
+            send(t0, MotionEvent.ACTION_POINTER_UP | pIdx, x0, y0, rects[i].centerX(), rects[i].centerY());
+        }
+        send(t0, MotionEvent.ACTION_UP, x0, y0);
     }
 
     private Rect key(String label) {

@@ -4,6 +4,7 @@ package dev.opaltype;
 import dev.opaltype.engine.Bangla;
 import dev.opaltype.engine.GlidePath;
 import dev.opaltype.engine.Lexicon;
+import dev.opaltype.engine.TouchModel;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -64,7 +65,107 @@ public final class TypingTest {
         assert Lexicon.contraction("youre", false).equals("you're");
         assert Lexicon.contraction("its", false) == null;
         assert Lexicon.contraction("daccord", true).equals("d'accord");
+
+        testNextLetters(english, french, bangla);
+        testSpatialCorrections(english);
+        testTouchModel(english);
         System.out.println("Typing engine checks passed");
+    }
+
+    private static void testNextLetters(Lexicon english, Lexicon french, Bangla bangla) {
+        float[] weights = new float[26];
+        float end = english.nextLetters("th", weights);
+        assert weights['e' - 'a'] > weights['q' - 'a'] : "Expected 'e' > 'q' after 'th'";
+        assert weights['a' - 'a'] > weights['z' - 'a'] : "Expected 'a' > 'z' after 'th'";
+        assert end >= 0f;
+
+        float theEnd = english.nextLetters("the", weights);
+        assert theEnd > 0.2f : "Expected high word-end weight for 'the', got " + theEnd;
+
+        french.nextLetters("bon", weights);
+        assert weights['j' - 'a'] > 0f || weights['n' - 'a'] > 0f : "Expected French completion weights";
+
+        float bnEnd = bangla.nextLetters("ami", weights);
+        assert bnEnd >= 0f;
+        bangla.nextLetters("am", weights);
+        assert weights['i' - 'a'] > 0f : "Expected Bangla next-letter weight for 'ami'";
+    }
+
+    private static void testSpatialCorrections(Lexicon english) {
+        assert english.correction("qed").equals("qed") : english.correction("qed");
+        assert english.correction("rhe").equals("the") : english.correction("rhe");
+        assert english.correction("yhis").equals("this") : english.correction("yhis");
+        assert english.correction("thst").equals("that") : english.correction("thst");
+        assert english.correction("wjat").equals("what") : english.correction("wjat");
+        assert english.correction("aboyt").equals("about") : english.correction("aboyt");
+        assert english.correction("fom").equals("from") : english.correction("fom");
+        assert english.correction("thwe").equals("the") : english.correction("thwe");
+        assert english.correction("becuase").equals("because") : english.correction("becuase");
+
+        float[] tx = {KEY_X['t' - 'a'], KEY_X['g' - 'a'] + 0.45f, KEY_X['e' - 'a']};
+        float[] ty = {KEY_Y['t' - 'a'], KEY_Y['g' - 'a'], KEY_Y['e' - 'a']};
+        assert english.correction("tge", tx, ty, KEY_X, KEY_Y).equals("the")
+                : english.correction("tge", tx, ty, KEY_X, KEY_Y);
+    }
+
+    private static void testTouchModel(Lexicon english) {
+        var model = new TouchModel();
+        float pitchX = 108f, keyW = 96f, keyH = 120f, pitchY = 148f;
+        float marginX = (pitchX - keyW) * 0.5f;
+        String[] rows = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
+        float[] rowStart = {marginX, 54f + marginX, 162f + marginX};
+        for (int r = 0; r < rows.length; r++) {
+            float y = r * pitchY + 14f;
+            for (int i = 0; i < rows[r].length(); i++) {
+                float x = rowStart[r] + i * pitchX;
+                model.add(x, y, x + keyW, y + keyH, TouchModel.ROLE_LETTER, rows[r].charAt(i));
+            }
+        }
+        float row2Y = 2 * pitchY + 14f;
+        int shiftIdx = model.count();
+        model.add(marginX, row2Y, 140f, row2Y + keyH, TouchModel.ROLE_SHIFT, (char) 0);
+        int delIdx = model.count();
+        model.add(940f, row2Y, 1080f - marginX, row2Y + keyH, TouchModel.ROLE_DELETE, (char) 0);
+        float row3Y = 3 * pitchY + 14f;
+        model.add(marginX, row3Y, 220f, row3Y + keyH, TouchModel.ROLE_NUMBERS, (char) 0);
+        int spaceIdx = model.count();
+        model.add(232f, row3Y, 848f, row3Y + keyH, TouchModel.ROLE_SPACE, (char) 0);
+        model.add(860f, row3Y, 1080f - marginX, row3Y + keyH, TouchModel.ROLE_ACTION, (char) 0);
+        model.finish(pitchX, pitchY, keyH, false);
+
+        // Inter-row gap below 'w' resolves to 'w', while top pixel of 's' stays 's'.
+        int wIdx = 1, sIdx = 11, eIdx = 2, rIdx = 3, aIdx = 10, lIdx = 18, zIdx = 19;
+        assert model.resolve(model.cx(wIdx), model.bottom(wIdx) + 4f, null, 0f, false, false) == wIdx;
+        assert model.resolve(model.cx(sIdx), model.top(sIdx) + 1f, null, 0f, false, false) == sIdx;
+
+        // Inter-key gap between 'e' and 'r' resolves cleanly (never -1).
+        float erGapX = (model.right(eIdx) + model.left(rIdx)) * 0.5f;
+        int erRes = model.resolve(erGapX, model.cy(eIdx), null, 0f, false, false);
+        assert erRes == eIdx || erRes == rIdx;
+
+        // Left-of-'a' and right-of-'l' side gutters resolve to 'a' and 'l'.
+        assert model.resolve(4f, model.cy(aIdx), null, 0f, false, false) == aIdx;
+        assert model.resolve(1076f, model.cy(lIdx), null, 0f, false, false) == lIdx;
+
+        // Anchored core protection and dynamic border expansion after "th".
+        float[] weights = new float[26];
+        english.nextLetters("th", weights);
+        assert model.resolve(model.cx(rIdx), model.cy(rIdx), weights, 0f, true, true) == rIdx;
+        assert model.resolve(erGapX + 2f, model.cy(eIdx), weights, 0f, true, true) == eIdx;
+
+        // Spacebar end-of-word expansion vs mid-word.
+        float theEnd = english.nextLetters("the", weights);
+        float borderY = model.top(spaceIdx) - 3f;
+        int midChoice = model.resolve(model.cx(spaceIdx), borderY, weights, 0f, true, true);
+        int endChoice = model.resolve(model.cx(spaceIdx), borderY, weights, theEnd, true, true);
+        assert endChoice == spaceIdx && (midChoice == spaceIdx || model.role(midChoice) == TouchModel.ROLE_LETTER);
+
+        // Shift/z spacer guard mid-word, while Shift core stays Shift.
+        float shiftZGap = (model.right(shiftIdx) + model.left(zIdx)) * 0.5f - 1f;
+        assert model.resolve(shiftZGap, model.cy(zIdx), null, 0f, false, false) == shiftIdx;
+        assert model.resolve(shiftZGap, model.cy(zIdx), weights, 0f, true, true) == zIdx;
+        assert model.resolve(model.cx(shiftIdx), model.cy(shiftIdx), weights, 0f, true, true) == shiftIdx;
+        assert model.resolve(model.cx(delIdx), model.cy(delIdx), weights, 0f, true, true) == delIdx;
     }
 
     static GlidePath swipe(String letters) {

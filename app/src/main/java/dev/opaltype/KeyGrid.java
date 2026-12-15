@@ -20,21 +20,60 @@ import android.widget.PopupWindow;
 import android.widget.TextView;
 
 import dev.opaltype.engine.GlidePath;
+import dev.opaltype.engine.TouchModel;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
 @android.annotation.SuppressLint({"ViewConstructor","ClickableViewAccessibility"})
 final class KeyGrid extends LinearLayout {
+    private static final int MAX_POINTERS = 5;
+
+    private static final class Pointer {
+        boolean active;
+        int id = -1;
+        KeyButton key;
+        int keyIndex = -1;
+        byte role;
+        float downX, downY, lastX, lastY, anchorX, anchorY;
+        long downTime;
+        boolean committed, held, dragging, selecting, chordUsed, cancelled, movedOffAlternate;
+        int repeatCount;
+        Runnable timer;
+
+        void reset() {
+            active = false;
+            id = -1;
+            key = null;
+            keyIndex = -1;
+            role = 0;
+            downX = downY = lastX = lastY = anchorX = anchorY = 0f;
+            downTime = 0L;
+            committed = held = dragging = selecting = chordUsed = cancelled = movedOffAlternate = false;
+            repeatCount = 0;
+            timer = null;
+        }
+    }
+
     private final OpalIme ime;
     private final Glass glass;
+    private final ArrayList<KeyButton> keys = new ArrayList<>();
+    private byte[] keyRoles = new byte[64];
     private final ArrayList<KeyButton> letters = new ArrayList<>();
     private final ArrayList<TextView> numberChoices = new ArrayList<>();
+    private final TouchModel touchModel = new TouchModel();
+    private boolean touchModelDirty = true;
+    private final float[] nextWeights = new float[26];
+    private final float[] nextEnd = new float[1];
+    private final Pointer[] pointers = new Pointer[MAX_POINTERS];
+    private boolean passthrough;
+
     private final Rect bounds = new Rect();
-    private final Rect numbersBounds = new Rect();
     private final int[] optionOrigin = new int[2];
+    private final int[] gridOrigin = new int[2];
     private PopupWindow characterPopup;
     private TextView characterLabel, characterAnchor;
     private boolean characterPreviews;
@@ -49,28 +88,15 @@ final class KeyGrid extends LinearLayout {
     private float downX, downY;
     private final float[] glideX = new float[26], glideY = new float[26];
     private float glideDistanceSquared;
-    private int glideWidth, letterPointer, glideVisits;
+    private int glideWidth, letterPointer = -1, glideVisits;
     private char lastGlideKey;
-    private KeyButton pendingLetter;
     private boolean trackingGlide, gliding, candidateSearch;
     private boolean landscape;
     private TextView dragTarget;
-    private ImageButton microphone;
-    private KeyButton spaceKey;
-    private SpaceGesture spaceGesture;
-    private boolean shiftSwiping;
-    private KeyButton numbersKey, numbersAnchor;
-    private boolean numbersPreview, numbersDragged;
-    private final Runnable holdNumbers = () -> {
-        if (numbersAnchor == null) return;
-        if (numbersAnchor.isLongClickable()) {
-            var anchor = numbersAnchor;
-            clearNumbersGesture();
-            anchor.performLongClick();
-        } else {
-            previewNumbers();
-        }
-    };
+    private ImageButton microphone, landscapeEmoji;
+    private LinearLayout accessoryRow, numberFooter;
+    private KeyButton spaceKey, shiftKey, numbersKey;
+    private boolean numbersPreview;
     private float rowMargin;
     private final int slop;
     private static final String[] PHONE_LETTERS = {
@@ -88,6 +114,7 @@ final class KeyGrid extends LinearLayout {
         super(ime);
         this.ime = ime;
         this.glass = glass;
+        for (int i = 0; i < MAX_POINTERS; i++) pointers[i] = new Pointer();
         slop = ViewConfiguration.get(ime).getScaledTouchSlop();
         setMotionEventSplittingEnabled(true);
         GlassMotion.preferSmoothMotion(this);
@@ -105,13 +132,34 @@ final class KeyGrid extends LinearLayout {
         highlightDragTarget(null);
         if (gliding) clearGlideTrail();
         trackingGlide = false;
-        pendingLetter = null;
+        letterPointer = -1;
+        passthrough = false;
+        if (numbersPreview) {
+            for (var p : pointers) {
+                if (p.active && p.role == TouchModel.ROLE_NUMBERS) {
+                    cancelTimer(p);
+                    p.key = null;
+                    p.keyIndex = -1;
+                } else if (p.active) {
+                    cancelTimer(p);
+                    p.reset();
+                }
+            }
+        } else {
+            resetPointers();
+        }
+        keys.clear();
         letters.clear();
         numberChoices.clear();
+        touchModel.clear();
+        touchModelDirty = true;
         numbersKey = null;
         spaceKey = null;
-        spaceGesture = null;
+        shiftKey = null;
         microphone = null;
+        landscapeEmoji = null;
+        accessoryRow = null;
+        numberFooter = null;
         characterPreviews = false;
         removeAllViews();
         candidateSearch = search;
@@ -131,7 +179,7 @@ final class KeyGrid extends LinearLayout {
             for (String digits : List.of("123", "456", "789", extra)) {
                 var row = row(0);
                 digits.codePoints().forEach(cp -> ordinary(row, Character.toString(cp), height, 1));
-                if (digits.equals("789")) utility(row, "⌫", "Delete", height, 1, ime::delete);
+                if (digits.equals("789")) utility(row, "⌫", "Delete", height, 1, TouchModel.ROLE_DELETE, ime::delete);
                 if (digits.equals(extra)) enterKey(row, height, 1, false);
             }
             return;
@@ -146,13 +194,14 @@ final class KeyGrid extends LinearLayout {
             var third = row(0);
             var shift = glass.action("", "Shift", ime::shift);
             shift.setTag("shift");
-            shift.setOnTouchListener(this::slideShift);
             glass.styleKey(shift, false, false);
             glass.rowItem(third, shift, height, modifier, rowMargin);
+            shiftKey = shift;
+            registerKey(shift, TouchModel.ROLE_SHIFT);
             third.addView(new View(getContext()), glass.dp(landscape ? 12 : 7), 1);
             "zxcvbnm".chars().forEach(cp -> ordinary(third, Character.toString(cp), height, 1));
             third.addView(new View(getContext()), glass.dp(landscape ? 12 : 7), 1);
-            utility(third, "⌫", "Delete", height, modifier, ime::delete);
+            utility(third, "⌫", "Delete", height, modifier, TouchModel.ROLE_DELETE, ime::delete);
         } else {
             var first = row(0);
             (symbols == 1 ? "1234567890" : "[]{}#%^*+=").chars()
@@ -161,20 +210,22 @@ final class KeyGrid extends LinearLayout {
             (symbols == 1 ? "-/:;()$&@\"" : "_\\|~<>€£¥•").chars()
                     .forEach(cp -> ordinary(second, Character.toString(cp), height, 1));
             var third = row(0);
-            var more = utility(third, symbols == 1 ? "#+=" : "123", "More symbols", height, modifier, ime::otherSymbols);
+            var more = utility(third, symbols == 1 ? "#+=" : "123", "More symbols", height, modifier,
+                    TouchModel.ROLE_ACTION, ime::otherSymbols);
             int toggleSize = landscape ? 12 : 14;
             more.setTextSize(toggleSize);
             glass.font(more, 500, toggleSize);
             if (!landscape) third.addView(new View(getContext()), glass.dp(7), 1);
             for (var symbol : List.of(".", ",", "?", "!", "'")) ordinary(third, symbol, height, 1.45f);
             if (!landscape) third.addView(new View(getContext()), glass.dp(7), 1);
-            utility(third, "⌫", "Delete", height, modifier, ime::delete);
+            utility(third, "⌫", "Delete", height, modifier, TouchModel.ROLE_DELETE, ime::delete);
         }
         var bottom = row(0);
         float flank = landscape ? 1.65f : 2.1f;
         int variation = kind == InputType.TYPE_CLASS_TEXT && !search && symbols == 0
                 ? inputType & InputType.TYPE_MASK_VARIATION : 0;
-        var numbers = utility(bottom, symbols == 0 ? "123" : "ABC", "Letters and symbols", height, flank, ime::numbers);
+        var numbers = utility(bottom, symbols == 0 ? "123" : "ABC", "Letters and symbols", height, flank,
+                symbols == 0 ? TouchModel.ROLE_NUMBERS : TouchModel.ROLE_ACTION, ime::numbers);
         if (symbols == 0) numbersKey = numbers;
         if (variation == InputType.TYPE_TEXT_VARIATION_URI) {
             numbers.setOnLongClickListener(anchor -> {
@@ -203,6 +254,7 @@ final class KeyGrid extends LinearLayout {
             int bottomClearance = glass.dp(2);
             controls.setPadding(controls.getPaddingLeft(), 0, controls.getPaddingRight(), bottomClearance);
             controls.setMinimumHeight(glass.dp(33) + bottomClearance);
+            accessoryRow = controls;
             if (!ime.privateInput()) {
                 glass.rowItem(controls, glass.icon(R.drawable.keyboard_emoji, "Emoji", ime::openEmoji), 33, 1, 0);
                 glass.rowItem(controls, new View(getContext()), 33, 4.2f, 0);
@@ -212,8 +264,15 @@ final class KeyGrid extends LinearLayout {
         updateShift();
     }
 
+    private void registerKey(KeyButton key, byte role) {
+        int index = keys.size();
+        if (index == keyRoles.length) keyRoles = Arrays.copyOf(keyRoles, keyRoles.length * 2);
+        keyRoles[index] = role;
+        keys.add(key);
+    }
+
     private void spacebar(LinearLayout row, int height, float weight) {
-        var space = utility(row, "", "Space", height, weight, ime::space);
+        var space = utility(row, "", "Space", height, weight, TouchModel.ROLE_SPACE, ime::space);
         space.setTag("spacebar");
         space.setGravity(Gravity.END | Gravity.BOTTOM);
         space.setPaddingRelative(glass.dp(9), 0, glass.dp(9), glass.dp(4));
@@ -248,12 +307,13 @@ final class KeyGrid extends LinearLayout {
             glass.settingsControl(ordinary(bottom, extra, height, 1, alternates), false);
         }
         numberKey(bottom, 0, height, phone ? "+" : null);
-        glass.settingsControl(utility(bottom, "⌫", "Delete", height, 1, ime::delete), false);
+        glass.settingsControl(utility(bottom, "⌫", "Delete", height, 1, TouchModel.ROLE_DELETE, ime::delete), false);
         String action = ime.enterLabel();
         boolean hasAction = !"↵".equals(action);
         if (!landscape || hasAction) {
             var footer = row(0);
             footer.setMinimumHeight(glass.dp(landscape ? 34 : 44));
+            numberFooter = footer;
             if (hasAction) {
                 footer.setGravity(Gravity.END | Gravity.TOP);
                 var button = glass.action(action, null, ime::enter);
@@ -286,6 +346,7 @@ final class KeyGrid extends LinearLayout {
     void setHandInset(int inset) {
         int pad = landscape ? glass.dp(4) : 0;
         setPadding(pad + Math.max(0, inset), 0, pad + Math.max(0, -inset), glass.dp(3));
+        touchModelDirty = true;
     }
 
     private LinearLayout row(float padding) {
@@ -322,6 +383,7 @@ final class KeyGrid extends LinearLayout {
         left.leftMargin = gutter;
         right.rightMargin = gutter;
         var emoji = glass.icon(R.drawable.keyboard_emoji, "Emoji", ime::openEmoji);
+        landscapeEmoji = emoji;
         var mic = microphone();
         // Keep the accessory touch centres above Android's navigation controls.
         emoji.setTranslationY(-glass.dp(8));
@@ -346,37 +408,16 @@ final class KeyGrid extends LinearLayout {
             key.setLetterKey();
             letters.add(key);
         }
+        registerKey(key, letter ? TouchModel.ROLE_LETTER : TouchModel.ROLE_SYMBOL);
         if (numbersPreview) numberChoices.add(key);
         if (alternates != null) key.setOnLongClickListener(anchor -> showAlternates(anchor, alternates));
-        if (characterPreviews && token.length() == 1) key.setOnTouchListener(this::trackCharacterPreview);
-        else if (alternates != null) key.setOnTouchListener(this::slideAlternate);
         glass.rowItem(row, key, height, weight, rowMargin);
         return key;
     }
 
-    private boolean trackCharacterPreview(View key, MotionEvent event) {
-        switch (event.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN -> {
-                if (alternatePopup == null) {
-                    removeCallbacks(closeCharacter);
-                    removeCallbacks(showCharacter);
-                    characterAnchor = (TextView) key;
-                    // The pressed key is visible immediately. Show the separate callout for longer taps.
-                    postDelayed(showCharacter, 30);
-                }
-            }
-            case MotionEvent.ACTION_MOVE -> {
-                if (key == characterAnchor && (event.getX() < -slop || event.getX() >= key.getWidth() + slop
-                        || event.getY() < -slop || event.getY() >= key.getHeight() + slop)) {
-                    hideCharacterPreview();
-                }
-            }
-            case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (key == characterAnchor) hideCharacterPreview();
-            }
-            default -> { }
-        }
-        return slideAlternate(key, event);
+    private boolean supportsPreview(KeyButton key, byte role) {
+        return characterPreviews && (role == TouchModel.ROLE_LETTER
+                || (role == TouchModel.ROLE_SYMBOL && key.getTag() instanceof String s && s.length() == 1));
     }
 
     private void showCharacterPreview() {
@@ -432,7 +473,7 @@ final class KeyGrid extends LinearLayout {
     }
 
     private boolean showAlternates(View anchor, String alternates) {
-        var labels = java.util.Arrays.stream(alternates.split(" "))
+        var labels = Arrays.stream(alternates.split(" "))
                 .map(value -> ime.uppercase() && !value.startsWith(".") ? value.toUpperCase(Locale.ROOT) : value)
                 .collect(java.util.stream.Collectors.toList());
         int preferred = "e".equals(anchor.getTag()) ? 1 : 0;
@@ -507,11 +548,11 @@ final class KeyGrid extends LinearLayout {
             case MotionEvent.ACTION_MOVE -> {
                 movedFromAnchor |= event.getX() < 0 || event.getX() >= anchor.getWidth()
                         || event.getY() < 0 || event.getY() >= anchor.getHeight();
-                if (movedFromAnchor) highlightAlternate(event);
+                if (movedFromAnchor) highlightAlternate(event.getRawX(), event.getRawY());
             }
             case MotionEvent.ACTION_UP -> {
                 if (movedFromAnchor) {
-                    var selected = highlightAlternate(event);
+                    var selected = highlightAlternate(event.getRawX(), event.getRawY());
                     if (selected == null) dismissPopups();
                     else selected.performClick();
                 } else {
@@ -526,11 +567,11 @@ final class KeyGrid extends LinearLayout {
         return false;
     }
 
-    private View highlightAlternate(MotionEvent event) {
+    private View highlightAlternate(float screenX, float screenY) {
         var options = (LinearLayout) alternatePopup.getContentView();
         options.getLocationOnScreen(optionOrigin);
-        float x = event.getRawX() - optionOrigin[0];
-        float y = event.getRawY() - optionOrigin[1];
+        float x = screenX - optionOrigin[0];
+        float y = screenY - optionOrigin[1];
         View selected = null;
         for (int i = 0; i < options.getChildCount(); i++) {
             var option = options.getChildAt(i);
@@ -550,7 +591,14 @@ final class KeyGrid extends LinearLayout {
     @Override protected void onDetachedFromWindow() {
         dismissPopups();
         clearNumbersGesture();
+        resetPointers();
         super.onDetachedFromWindow();
+    }
+
+    @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        super.onLayout(changed, l, t, r, b);
+        touchModelDirty = true;
+        ensureTouchModel();
     }
 
     private void styleLegend(TextView key, boolean lowercase) {
@@ -562,49 +610,22 @@ final class KeyGrid extends LinearLayout {
     private void enterKey(LinearLayout row, int height, float weight, boolean search) {
         String description = search ? "Submit search" : ime.enterLabel();
         if ("↵".equals(description)) description = "Return";
-        utility(row, "↵", description, height, weight, ime::enter);
+        utility(row, "↵", description, height, weight, TouchModel.ROLE_ACTION, ime::enter);
     }
 
     private KeyButton utility(LinearLayout row, String label, String description,
-                             int height, float weight, Runnable action) {
+                              int height, float weight, byte role, Runnable action) {
         var key = glass.action(label, description, action);
         if (label.equals("↵")) {
             key.showGlyph(R.drawable.keyboard_return, glass.ink);
         } else if (label.equals("⌫")) {
             key.showGlyph(R.drawable.keyboard_delete, glass.ink);
-            key.setOnTouchListener(new OnTouchListener() {
-                boolean repeated;
-                final Runnable repeat = new Runnable() {
-                    @Override public void run() {
-                        if (!key.isAttachedToWindow() || !key.isPressed()) return;
-                        repeated = true;
-                        action.run();
-                        key.postDelayed(this, 55);
-                    }
-                };
-                @Override public boolean onTouch(View view, MotionEvent event) {
-                    switch (event.getActionMasked()) {
-                        case MotionEvent.ACTION_DOWN -> {
-                            repeated = false;
-                            view.setPressed(true);
-                            key.postDelayed(repeat, 350);
-                            return true;
-                        }
-                        case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                            view.setPressed(false);
-                            key.removeCallbacks(repeat);
-                            if (!repeated && event.getActionMasked() == MotionEvent.ACTION_UP) view.performClick();
-                            return true;
-                        }
-                        default -> { return true; }
-                    }
-                }
-            });
         } else if (!label.isEmpty()) {
             int size = landscape ? 13 : 18;
             key.setTextSize(size);
             glass.font(key, 500, size);
         }
+        registerKey(key, role);
         glass.rowItem(row, key, height, weight, rowMargin);
         return key;
     }
@@ -626,7 +647,7 @@ final class KeyGrid extends LinearLayout {
                 styleLegend(letter, !uppercase);
             }
         }
-        var shift = findViewWithTag("shift");
+        var shift = shiftKey != null ? shiftKey : findViewWithTag("shift");
         if (shift instanceof KeyButton key) {
             int icon = ime.capsLocked() ? R.drawable.keyboard_caps
                     : ime.uppercase() ? R.drawable.keyboard_shift_on : R.drawable.keyboard_shift;
@@ -634,32 +655,6 @@ final class KeyGrid extends LinearLayout {
             key.setContentDescription(ime.capsLocked() ? "Caps Lock is on" : "Shift");
             key.setSelected(ime.uppercase());
         }
-    }
-
-    private boolean slideShift(View shift, MotionEvent event) {
-        int action = event.getActionMasked();
-        if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_CANCEL) {
-            shiftSwiping = false;
-            highlightDragTarget(null);
-        } else if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP) {
-            float x = event.getX();
-            float y = event.getY();
-            shiftSwiping |= x < -slop || x >= shift.getWidth() + slop
-                    || y < -slop || y >= shift.getHeight() + slop;
-            if (!shiftSwiping) return false;
-            shift.setPressed(false);
-            shift.getDrawingRect(bounds);
-            offsetDescendantRectToMyCoords(shift, bounds);
-            var target = letterAt(bounds.left + x, bounds.top + y);
-            if (action == MotionEvent.ACTION_UP) {
-                highlightDragTarget(null);
-                if (target != null) ime.capitalCharacter((String) target.getTag());
-            } else {
-                highlightDragTarget(target);
-            }
-            return true;
-        }
-        return false;
     }
 
     private void highlightDragTarget(TextView key) {
@@ -675,256 +670,668 @@ final class KeyGrid extends LinearLayout {
             return true;
         });
         spaceKey = space;
-        spaceGesture = new SpaceGesture(space);
-        space.setOnTouchListener(spaceGesture);
     }
 
-    private final class SpaceGesture implements OnTouchListener {
-        private final KeyButton space;
-        private float x, y;
-        private boolean tracking, selecting;
-        private final Runnable hold = this::showLanguageMenu;
+    private void ensureTouchModel() {
+        if (!touchModelDirty && touchModel.count() == keys.size()) return;
+        if (keys.isEmpty()) return;
+        if (keys.get(0).getWidth() == 0) return;
 
-        SpaceGesture(KeyButton space) {
-            this.space = space;
-        }
+        touchModel.clear();
+        float qCx = 0f, qCy = 0f, wCx = 0f, aCy = 0f;
+        float qHeight = keys.get(0).getHeight();
+        boolean hasQ = false, hasW = false, hasA = false;
 
-        private void showLanguageMenu() {
-            if (!space.isAttachedToWindow() || !space.isPressed()) return;
-            finish(false);
-            space.performLongClick();
-        }
-
-        void finish(boolean tap) {
-            boolean click = tap && space.isPressed() && !tracking;
-            space.removeCallbacks(hold);
-            space.setPressed(false);
-            if (click) space.performClick();
-        }
-
-        void finishTap() {
-            if (space.isPressed() && !tracking) finish(true);
-        }
-
-        @Override public boolean onTouch(View view, MotionEvent event) {
-            switch (event.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN -> {
-                    x = event.getX();
-                    y = event.getY();
-                    tracking = false;
-                    selecting = false;
-                    view.setPressed(true);
-                    view.postDelayed(hold, ViewConfiguration.getLongPressTimeout());
-                }
-                case MotionEvent.ACTION_POINTER_DOWN -> {
-                    if (!view.isPressed()) return true;
-                    selecting = true;
-                    tracking = true;
-                    view.removeCallbacks(hold);
-                }
-                case MotionEvent.ACTION_MOVE -> {
-                    if (!view.isPressed()) return true;
-                    float dx = event.getX() - x, dy = event.getY() - y;
-                    int horizontal = (int) (dx / glass.dp(9));
-                    boolean vertical = Math.abs(dy) >= glass.dp(23);
-                    if (horizontal == 0 && !vertical) return true;
-                    tracking = true;
-                    view.removeCallbacks(hold);
-                    if (candidateSearch) return true;
-                    if (horizontal != 0) {
-                        ime.moveCursor(horizontal, selecting);
-                        x = event.getX();
-                    }
-                    if (vertical) {
-                        ime.moveCursorLine(dy > 0, selecting);
-                        y = event.getY();
-                    }
-                }
-                case MotionEvent.ACTION_UP -> finish(true);
-                case MotionEvent.ACTION_CANCEL -> finish(false);
-                default -> { }
+        for (int i = 0; i < keys.size(); i++) {
+            var key = keys.get(i);
+            key.getDrawingRect(bounds);
+            offsetDescendantRectToMyCoords(key, bounds);
+            byte role = keyRoles[i];
+            char letter = 0;
+            if (role == TouchModel.ROLE_LETTER && key.getTag() instanceof String s && s.length() == 1) {
+                letter = s.charAt(0);
+                float cx = (bounds.left + bounds.right) * 0.5f;
+                float cy = (bounds.top + bounds.bottom) * 0.5f;
+                if (letter == 'q') { qCx = cx; qCy = cy; qHeight = bounds.height(); hasQ = true; }
+                else if (letter == 'w') { wCx = cx; hasW = true; }
+                else if (letter == 'a') { aCy = cy; hasA = true; }
             }
+            touchModel.add(bounds.left, bounds.top, bounds.right, bounds.bottom, role, letter);
+        }
+
+        float pitchX = hasQ && hasW ? wCx - qCx : 0f;
+        float pitchY = hasQ && hasA ? aCy - qCy : 0f;
+        float keyHeight = hasQ ? qHeight : keys.get(0).getHeight();
+
+        if (pitchX <= 0f || pitchY <= 0f) {
+            float minDx = Float.POSITIVE_INFINITY;
+            float minDy = Float.POSITIVE_INFINITY;
+            for (int i = 0; i < touchModel.count(); i++) {
+                float cx1 = (touchModel.left(i) + touchModel.right(i)) * 0.5f;
+                float cy1 = (touchModel.top(i) + touchModel.bottom(i)) * 0.5f;
+                for (int j = i + 1; j < touchModel.count(); j++) {
+                    float cx2 = (touchModel.left(j) + touchModel.right(j)) * 0.5f;
+                    float cy2 = (touchModel.top(j) + touchModel.bottom(j)) * 0.5f;
+                    float dy = Math.abs(cy2 - cy1);
+                    if (dy < keyHeight * 0.5f) {
+                        float dx = Math.abs(cx2 - cx1);
+                        if (dx > 0f && dx < minDx) minDx = dx;
+                    } else if (dy < minDy) {
+                        minDy = dy;
+                    }
+                }
+            }
+            if (pitchX <= 0f) {
+                pitchX = Float.isFinite(minDx) ? minDx : keys.get(0).getWidth() + glass.dp(4);
+            }
+            if (pitchY <= 0f) {
+                pitchY = Float.isFinite(minDy) ? minDy : keyHeight + glass.dp(rowMargin * 2);
+            }
+        }
+
+        touchModel.finish(pitchX, pitchY, keyHeight, landscape);
+        if (letters.size() == 26) {
+            for (int i = 0; i < touchModel.count(); i++) {
+                if (touchModel.role(i) != TouchModel.ROLE_LETTER) continue;
+                char ch = touchModel.letter(i);
+                if (ch >= 'a' && ch <= 'z') {
+                    glideX[ch - 'a'] = touchModel.cx(i) / pitchX;
+                    glideY[ch - 'a'] = touchModel.cy(i) / pitchY;
+                }
+            }
+        }
+        touchModelDirty = false;
+    }
+
+    private boolean inAccessoryArea(float x, float y) {
+        if (accessoryRow != null && accessoryRow.getVisibility() == View.VISIBLE
+                && y >= accessoryRow.getTop()) {
             return true;
+        }
+        if (numberFooter != null && numberFooter.getVisibility() == View.VISIBLE
+                && y >= numberFooter.getTop()) {
+            return true;
+        }
+        if (landscape) {
+            if (hitsAccessory(landscapeEmoji, x, y) || hitsAccessory(microphone, x, y)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hitsAccessory(View view, float x, float y) {
+        if (view == null || !view.isAttachedToWindow() || view.getVisibility() != View.VISIBLE) return false;
+        view.getDrawingRect(bounds);
+        offsetDescendantRectToMyCoords(view, bounds);
+        bounds.offset(0, Math.round(view.getTranslationY()));
+        bounds.inset(-glass.dp(4), -glass.dp(4));
+        return bounds.contains((int) x, (int) y);
+    }
+
+    private Pointer findPointer(int pointerId) {
+        for (var p : pointers) {
+            if (p.active && p.id == pointerId) return p;
+        }
+        return null;
+    }
+
+    private Pointer allocatePointer(int pointerId) {
+        for (var p : pointers) {
+            if (!p.active) {
+                p.reset();
+                p.active = true;
+                p.id = pointerId;
+                return p;
+            }
+        }
+        return null;
+    }
+
+    private int activePointerCount() {
+        int count = 0;
+        for (var p : pointers) {
+            if (p.active && !p.committed) count++;
+        }
+        return count;
+    }
+
+    private boolean isShiftHeld() {
+        for (var p : pointers) {
+            if (p.active && !p.committed && !p.cancelled && p.role == TouchModel.ROLE_SHIFT) return true;
+        }
+        return false;
+    }
+
+    private void cancelTimer(Pointer p) {
+        if (p.timer != null) {
+            removeCallbacks(p.timer);
+            p.timer = null;
+        }
+    }
+
+    private void releasePointer(Pointer p) {
+        cancelTimer(p);
+        if (p.key != null) p.key.setPressed(false);
+        p.reset();
+    }
+
+    private void resetPointers() {
+        for (var p : pointers) {
+            if (p.active) releasePointer(p);
         }
     }
 
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
         int action = event.getActionMasked();
-        int x = (int) event.getX(), y = (int) event.getY();
-        if (action == MotionEvent.ACTION_DOWN && numbersKey != null) {
-            numbersKey.getDrawingRect(numbersBounds);
-            offsetDescendantRectToMyCoords(numbersKey, numbersBounds);
-            if (numbersBounds.contains(x, y)) {
-                numbersBounds.inset(-slop, -slop);
-                numbersAnchor = numbersKey;
-                numbersAnchor.setPressed(true);
-                int delay = numbersAnchor.isLongClickable() ? ViewConfiguration.getLongPressTimeout() : 160;
-                postDelayed(holdNumbers, delay);
-                return true;
-            }
+        int actionIndex = event.getActionIndex();
+        float ax = event.getX(actionIndex), ay = event.getY(actionIndex);
+
+        if (action == MotionEvent.ACTION_DOWN) {
+            passthrough = inAccessoryArea(ax, ay);
         }
-        if (numbersAnchor == null) {
-            return dispatchLetters(event) || super.dispatchTouchEvent(event)
-                    || (action == MotionEvent.ACTION_DOWN && trackingGlide);
+        if (passthrough) {
+            boolean handled = super.dispatchTouchEvent(event);
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                passthrough = false;
+            }
+            return handled;
+        }
+
+        ensureTouchModel();
+        if (touchModel.count() == 0) {
+            return super.dispatchTouchEvent(event);
         }
 
         switch (action) {
+            case MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                if (gliding) return true;
+                if (action == MotionEvent.ACTION_DOWN && alternatePopup != null && alternateAnchor == null) {
+                    dismissPopups();
+                }
+                if (action == MotionEvent.ACTION_POINTER_DOWN) {
+                    trackingGlide = false;
+                    for (var other : pointers) {
+                        if (other.active && other.role == TouchModel.ROLE_NUMBERS) {
+                            boolean restore = numbersPreview;
+                            clearNumbersGesture();
+                            if (restore) ime.refreshGrid();
+                            return true;
+                        }
+                    }
+                }
+                int pointerId = event.getPointerId(actionIndex);
+                int rawIdx = touchModel.resolve(ax, ay, null, 0f, false, false);
+                byte rawRole = rawIdx >= 0 ? touchModel.role(rawIdx) : TouchModel.ROLE_LETTER;
+
+                // Two-finger spacebar trackpad selection.
+                Pointer activeSpace = null;
+                for (var other : pointers) {
+                    if (other.active && !other.committed && other.role == TouchModel.ROLE_SPACE) {
+                        activeSpace = other;
+                        break;
+                    }
+                }
+                if (activeSpace != null && (activeSpace.dragging || rawRole == TouchModel.ROLE_SPACE)) {
+                    activeSpace.selecting = true;
+                    activeSpace.dragging = true;
+                    cancelTimer(activeSpace);
+                    return true;
+                }
+
+                // Roll over uncommitted keys in press order before dynamic next-letter lookup.
+                for (var other : pointers) {
+                    if (!other.active || other.committed || other.cancelled || other.held) continue;
+                    if (other.role == TouchModel.ROLE_SHIFT && rawRole == TouchModel.ROLE_LETTER) {
+                        other.chordUsed = true;
+                        cancelTimer(other);
+                    } else if (other.role == TouchModel.ROLE_SPACE) {
+                        if (!other.dragging) commitPointer(other, other.lastX, other.lastY);
+                    } else if (other.role == TouchModel.ROLE_LETTER || other.role == TouchModel.ROLE_SYMBOL
+                            || other.role == TouchModel.ROLE_ACTION || other.role == TouchModel.ROLE_DELETE) {
+                        commitPointer(other, other.lastX, other.lastY);
+                    }
+                }
+
+                boolean dynamic = ime.fillNextLetters(nextWeights, nextEnd);
+                int keyIdx = touchModel.resolve(ax, ay, nextWeights, nextEnd[0], dynamic, ime.composingLength() > 0);
+                if (keyIdx < 0) return true;
+
+                var p = allocatePointer(pointerId);
+                if (p == null) return true;
+                p.keyIndex = keyIdx;
+                p.key = keys.get(keyIdx);
+                p.role = touchModel.role(keyIdx);
+                p.downX = p.lastX = ax;
+                p.downY = p.lastY = ay;
+                p.anchorX = p.role == TouchModel.ROLE_SPACE ? ax : touchModel.cx(keyIdx);
+                p.anchorY = p.role == TouchModel.ROLE_SPACE ? ay : touchModel.cy(keyIdx);
+                p.downTime = event.getEventTime();
+
+                p.key.setPressed(true);
+                ime.feedback();
+
+                if (alternatePopup == null && supportsPreview(p.key, p.role)) {
+                    removeCallbacks(closeCharacter);
+                    removeCallbacks(showCharacter);
+                    characterAnchor = p.key;
+                    if (p.role == TouchModel.ROLE_LETTER && ime.glideEnabled()) {
+                        postDelayed(showCharacter, 16);
+                    } else {
+                        showCharacterPreview();
+                    }
+                }
+
+                if (action == MotionEvent.ACTION_DOWN && activePointerCount() == 1
+                        && p.role == TouchModel.ROLE_LETTER && alternateAnchor == null && ime.glideEnabled()) {
+                    downX = ax;
+                    downY = ay;
+                    letterPointer = pointerId;
+                    trackingGlide = true;
+                    gliding = false;
+                    glideWidth = p.key.getWidth();
+                    glideDistanceSquared = 0f;
+                    glideVisits = 0;
+                    lastGlideKey = 0;
+                    glidePath.clear();
+                    record(ax, ay, false);
+                } else {
+                    trackingGlide = false;
+                }
+
+                scheduleHoldTimer(p);
+                return true;
+            }
             case MotionEvent.ACTION_MOVE -> {
-                if (!numbersBounds.contains(x, y)) {
-                    numbersDragged = true;
+                for (int i = 0; i < event.getPointerCount(); i++) {
+                    int pointerId = event.getPointerId(i);
+                    var p = findPointer(pointerId);
+                    if (p == null || p.committed) continue;
+                    float x = event.getX(i), y = event.getY(i);
+                    p.lastX = x;
+                    p.lastY = y;
+
+                    if (p.key != null && p.key == alternateAnchor && alternatePopup != null) {
+                        p.key.getDrawingRect(bounds);
+                        offsetDescendantRectToMyCoords(p.key, bounds);
+                        float lx = x - bounds.left, ly = y - bounds.top;
+                        p.movedOffAlternate |= lx < 0 || lx >= p.key.getWidth()
+                                || ly < 0 || ly >= p.key.getHeight();
+                        if (p.movedOffAlternate) {
+                            getLocationOnScreen(gridOrigin);
+                            highlightAlternate(gridOrigin[0] + x, gridOrigin[1] + y);
+                        }
+                        continue;
+                    }
+
+                    if (p.role == TouchModel.ROLE_SPACE) {
+                        if (!p.dragging) {
+                            float dx = x - p.downX, dy = y - p.downY;
+                            if (Math.abs(dx) < glass.dp(24) && Math.abs(dy) < glass.dp(24)) continue;
+                            p.dragging = true;
+                            cancelTimer(p);
+                            p.anchorX = x;
+                            p.anchorY = y;
+                            continue;
+                        }
+                        if (candidateSearch) continue;
+                        float dx = x - p.anchorX, dy = y - p.anchorY;
+                        int horizontal = (int) (dx / glass.dp(9));
+                        boolean vertical = Math.abs(dy) >= glass.dp(23);
+                        if (horizontal != 0) {
+                            ime.moveCursor(horizontal, p.selecting);
+                            p.anchorX = x;
+                        }
+                        if (vertical) {
+                            ime.moveCursorLine(dy > 0, p.selecting);
+                            p.anchorY = y;
+                        }
+                        continue;
+                    }
+
+                    if (p.role == TouchModel.ROLE_SHIFT) {
+                        if (p.chordUsed || p.key == null) continue;
+                        if (!p.dragging) {
+                            p.key.getDrawingRect(bounds);
+                            offsetDescendantRectToMyCoords(p.key, bounds);
+                            bounds.inset(-slop, -slop);
+                            if (bounds.contains((int) x, (int) y)) continue;
+                            p.dragging = true;
+                            p.key.setPressed(false);
+                            cancelTimer(p);
+                        }
+                        int targetIdx = touchModel.resolveLetter(x, y);
+                        highlightDragTarget(targetIdx >= 0 ? keys.get(targetIdx) : null);
+                        continue;
+                    }
+
+                    if (p.role == TouchModel.ROLE_NUMBERS) {
+                        if (!numbersPreview && p.key != null) {
+                            p.key.getDrawingRect(bounds);
+                            offsetDescendantRectToMyCoords(p.key, bounds);
+                            bounds.inset(-slop, -slop);
+                            if (!bounds.contains((int) x, (int) y)) {
+                                p.dragging = true;
+                                previewNumbers();
+                            }
+                        }
+                        if (numbersPreview) {
+                            ensureTouchModel();
+                            int idx = touchModel.resolve(x, y, null, 0f, false, false);
+                            var target = idx >= 0 ? keys.get(idx) : null;
+                            highlightDragTarget(target != null && numberChoices.contains(target) ? target : null);
+                        }
+                        continue;
+                    }
+
+                    if (trackingGlide && p.id == letterPointer && alternateAnchor == null) {
+                        if (Math.hypot(x - p.downX, y - p.downY) > slop) cancelTimer(p);
+                        for (int h = 0; h < event.getHistorySize(); h++) {
+                            record(event.getHistoricalX(i, h), event.getHistoricalY(i, h), false);
+                        }
+                        record(x, y, false);
+                        long elapsed = event.getEventTime() - p.downTime;
+                        if (!gliding && deliberateGlide(elapsed, false)) {
+                            gliding = true;
+                            cancelTimer(p);
+                            if (p.key != null) p.key.setPressed(false);
+                            if (characterAnchor == p.key) hideCharacterPreview();
+                            trail.reset();
+                            trail.moveTo(downX, downY);
+                        }
+                        if (gliding) {
+                            trail.lineTo(x, y);
+                            postInvalidateOnAnimation();
+                        } else if (characterAnchor == p.key
+                                && Math.hypot(x - p.anchorX, y - p.anchorY) >= 0.75f * touchModel.pitchX()) {
+                            hideCharacterPreview();
+                        }
+                        continue;
+                    }
+
+                    if (p.role == TouchModel.ROLE_DELETE || p.role == TouchModel.ROLE_ACTION) {
+                        if (!p.cancelled && p.key != null) {
+                            p.key.getDrawingRect(bounds);
+                            offsetDescendantRectToMyCoords(p.key, bounds);
+                            float margin = slop * 2.5f;
+                            if (x < bounds.left - margin || x >= bounds.right + margin
+                                    || y < bounds.top - margin || y >= bounds.bottom + margin) {
+                                p.cancelled = true;
+                                p.key.setPressed(false);
+                                cancelTimer(p);
+                            }
+                        }
+                        continue;
+                    }
+
+                    // Non-glide letter / symbol: slide-to-correct with 0.75*pitchX hysteresis.
+                    if (p.key != null && p.key.isLongClickable()
+                            && Math.hypot(x - p.downX, y - p.downY) > slop) {
+                        cancelTimer(p);
+                    }
+                    if (y < -1.2f * touchModel.keyHeight()) {
+                        p.cancelled = true;
+                        if (p.key != null) p.key.setPressed(false);
+                        if (characterAnchor == p.key) hideCharacterPreview();
+                        cancelTimer(p);
+                    } else if (!p.cancelled) {
+                        float dist = (float) Math.hypot(x - p.anchorX, y - p.anchorY);
+                        if (dist >= 0.75f * touchModel.pitchX()) {
+                            int nextIdx = touchModel.resolve(x, y, null, 0f, false, false);
+                            if (nextIdx >= 0 && nextIdx != p.keyIndex) {
+                                byte nextRole = touchModel.role(nextIdx);
+                                if (nextRole == TouchModel.ROLE_LETTER || nextRole == TouchModel.ROLE_SYMBOL) {
+                                    if (p.key != null) p.key.setPressed(false);
+                                    if (characterAnchor == p.key) hideCharacterPreview();
+                                    cancelTimer(p);
+                                    p.keyIndex = nextIdx;
+                                    p.key = keys.get(nextIdx);
+                                    p.role = nextRole;
+                                    p.anchorX = touchModel.cx(nextIdx);
+                                    p.anchorY = touchModel.cy(nextIdx);
+                                    p.key.setPressed(true);
+                                    if (alternatePopup == null && supportsPreview(p.key, p.role)) {
+                                        characterAnchor = p.key;
+                                        showCharacterPreview();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                return true;
+            }
+            case MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                int pointerId = event.getPointerId(actionIndex);
+                var p = findPointer(pointerId);
+                if (p == null) return true;
+                float x = event.getX(actionIndex), y = event.getY(actionIndex);
+
+                if (p.committed) {
+                    releasePointer(p);
+                    return true;
+                }
+
+                if (p.key != null && p.key == alternateAnchor && alternatePopup != null) {
+                    if (p.movedOffAlternate) {
+                        getLocationOnScreen(gridOrigin);
+                        var selected = highlightAlternate(gridOrigin[0] + x, gridOrigin[1] + y);
+                        if (selected == null) dismissPopups();
+                        else selected.performClick();
+                    } else {
+                        alternateAnchor = null;
+                        alternatePopup.setFocusable(true);
+                        alternatePopup.update();
+                    }
+                    releasePointer(p);
+                    return true;
+                }
+
+                if (p.role == TouchModel.ROLE_NUMBERS) {
+                    var anchor = p.key;
+                    boolean tap = !p.dragging && !p.held && !numbersPreview;
+                    boolean restore = numbersPreview;
+                    TextView choice = null;
+                    if (!tap && numbersPreview) {
+                        ensureTouchModel();
+                        int idx = touchModel.resolve(x, y, null, 0f, false, false);
+                        var target = idx >= 0 ? keys.get(idx) : dragTarget;
+                        if (target != null && numberChoices.contains(target)) choice = target;
+                    }
+                    clearNumbersGesture();
+                    releasePointer(p);
+                    if (tap && anchor != null) {
+                        ime.runWithoutFeedback(anchor::performClick);
+                    } else {
+                        if (choice != null) ime.runWithoutFeedback(choice::performClick);
+                        if (restore) ime.refreshGrid();
+                    }
+                    return true;
+                }
+
+                if (trackingGlide && p.id == letterPointer && alternateAnchor == null) {
+                    for (int h = 0; h < event.getHistorySize(); h++) {
+                        record(event.getHistoricalX(actionIndex, h), event.getHistoricalY(actionIndex, h), false);
+                    }
+                    record(x, y, true);
+                    long elapsed = event.getEventTime() - p.downTime;
+                    boolean wasGliding = gliding;
+                    boolean shouldGlide = wasGliding || deliberateGlide(elapsed, true);
+                    trackingGlide = false;
+                    if (wasGliding) clearGlideTrail();
+                    if (shouldGlide) {
+                        boolean ok = commitGlide();
+                        if (!wasGliding && !ok && glideVisits <= 2 && y >= -1.2f * touchModel.keyHeight()) {
+                            commitPointer(p, x, y);
+                        }
+                        releasePointer(p);
+                        return true;
+                    }
+                }
+
+                if (!p.held && !p.cancelled
+                        && !(p.role == TouchModel.ROLE_LETTER && y < -1.2f * touchModel.keyHeight())) {
+                    commitPointer(p, x, y);
+                } else {
+                    if (p.role == TouchModel.ROLE_SHIFT) highlightDragTarget(null);
+                    if (characterAnchor == p.key) hideCharacterPreview();
+                }
+                releasePointer(p);
+                return true;
+            }
+            case MotionEvent.ACTION_CANCEL -> {
+                trackingGlide = false;
+                letterPointer = -1;
+                if (gliding) clearGlideTrail();
+                if (numbersPreview) {
+                    clearNumbersGesture();
+                    ime.refreshGrid();
+                }
+                highlightDragTarget(null);
+                dismissPopups();
+                resetPointers();
+                return true;
+            }
+            default -> {
+                return true;
+            }
+        }
+    }
+
+    private void scheduleHoldTimer(Pointer p) {
+        if (p.role == TouchModel.ROLE_DELETE) {
+            p.timer = new Runnable() {
+                @Override public void run() {
+                    if (!p.active || p.committed || p.cancelled || p.key == null || !p.key.isAttachedToWindow()) return;
+                    p.held = true;
+                    p.repeatCount++;
+                    ime.delete();
+                    postDelayed(this, p.repeatCount < 12 ? 55 : 38);
+                }
+            };
+            postDelayed(p.timer, 350);
+        } else if (p.role == TouchModel.ROLE_SPACE) {
+            p.timer = () -> {
+                if (!p.active || p.committed || p.dragging || p.key == null || !p.key.isAttachedToWindow()) return;
+                p.held = true;
+                p.key.setPressed(false);
+                p.key.performLongClick();
+            };
+            postDelayed(p.timer, ViewConfiguration.getLongPressTimeout());
+        } else if (p.role == TouchModel.ROLE_NUMBERS) {
+            int delay = p.key.isLongClickable() ? ViewConfiguration.getLongPressTimeout() : 160;
+            p.timer = () -> {
+                if (!p.active || p.committed || p.key == null || !p.key.isAttachedToWindow()) return;
+                if (p.key.isLongClickable()) {
+                    var anchor = p.key;
+                    clearNumbersGesture();
+                    anchor.performLongClick();
+                } else {
                     previewNumbers();
                 }
-                if (numbersPreview) highlightDragTarget(keyAt(numberChoices, x, y));
+            };
+            postDelayed(p.timer, delay);
+        } else if ((p.role == TouchModel.ROLE_LETTER || p.role == TouchModel.ROLE_SYMBOL)
+                && p.key.isLongClickable()) {
+            p.timer = () -> {
+                if (!p.active || p.committed || p.cancelled || gliding
+                        || p.key == null || !p.key.isAttachedToWindow()) return;
+                p.held = p.key.performLongClick();
+            };
+            postDelayed(p.timer, ViewConfiguration.getLongPressTimeout());
+        }
+    }
+
+    private void commitPointer(Pointer p, float x, float y) {
+        if (p.committed) return;
+        p.committed = true;
+        cancelTimer(p);
+        if (p.key != null) p.key.setPressed(false);
+        if (characterAnchor == p.key) hideCharacterPreview();
+
+        switch (p.role) {
+            case TouchModel.ROLE_LETTER -> {
+                if (p.key == null) return;
+                String token = (String) p.key.getTag();
+                boolean forceCapital = isShiftHeld();
+                boolean movedKey = p.keyIndex >= 0
+                        && (Math.abs(p.anchorX - touchModel.cx(p.keyIndex)) > 0.5f
+                        || Math.hypot(x - p.downX, y - p.downY) >= 0.75f * touchModel.pitchX());
+                float tapPosX = movedKey ? x : p.downX;
+                float tapPosY = movedKey ? y : p.downY;
+                float nx = tapPosX / touchModel.pitchX();
+                float ny = (tapPosY - touchModel.yBias()) / touchModel.pitchY();
+                ime.runWithoutFeedback(() ->
+                        ime.typedLetter(token, forceCapital, nx, ny, letters.size() == 26 ? glideX : null,
+                                letters.size() == 26 ? glideY : null));
             }
-            case MotionEvent.ACTION_UP -> {
-                var anchor = numbersAnchor;
-                boolean tap = !numbersDragged && numbersBounds.contains(x, y);
-                boolean restore = numbersPreview;
-                var choice = numbersDragged ? keyAt(numberChoices, x, y) : null;
-                clearNumbersGesture();
-                if (tap) anchor.performClick();
-                else {
-                    if (choice != null) choice.performClick();
-                    if (restore) ime.refreshGrid();
+            case TouchModel.ROLE_SHIFT -> {
+                if (p.dragging) {
+                    var target = dragTarget;
+                    highlightDragTarget(null);
+                    if (target != null && target.getTag() instanceof String tag) {
+                        ime.runWithoutFeedback(() -> ime.capitalCharacter(tag));
+                    }
+                } else if (!p.chordUsed && !p.held && p.key != null) {
+                    ime.runWithoutFeedback(p.key::performClick);
                 }
             }
-            case MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
-                boolean restore = numbersPreview;
-                clearNumbersGesture();
-                if (restore) ime.refreshGrid();
+            case TouchModel.ROLE_SPACE -> {
+                if (!p.dragging && !p.held && p.key != null) {
+                    ime.runWithoutFeedback(p.key::performClick);
+                }
+            }
+            case TouchModel.ROLE_SYMBOL, TouchModel.ROLE_ACTION, TouchModel.ROLE_DELETE -> {
+                if (p.key != null) ime.runWithoutFeedback(p.key::performClick);
             }
             default -> { }
         }
-        return true;
     }
 
     private void previewNumbers() {
         if (numbersPreview) return;
-        removeCallbacks(holdNumbers);
-        numbersAnchor.setPressed(false);
+        for (var p : pointers) {
+            if (p.active && p.role == TouchModel.ROLE_NUMBERS) {
+                cancelTimer(p);
+                if (p.key != null) p.key.setPressed(false);
+            }
+        }
         numbersPreview = true;
         ime.previewNumbers();
     }
 
     void clearNumbersGesture() {
-        if (numbersAnchor == null) return;
-        removeCallbacks(holdNumbers);
-        numbersAnchor.setPressed(false);
-        numbersAnchor = null;
         numbersPreview = false;
-        numbersDragged = false;
+        for (var p : pointers) {
+            if (p.active && p.role == TouchModel.ROLE_NUMBERS) {
+                cancelTimer(p);
+                if (p.key != null) p.key.setPressed(false);
+                p.reset();
+            }
+        }
         highlightDragTarget(null);
-    }
-
-    private boolean dispatchLetters(MotionEvent event) {
-        int action = event.getActionMasked();
-        int index = event.getActionIndex();
-        if (action == MotionEvent.ACTION_DOWN) {
-            downX = event.getX();
-            downY = event.getY();
-            pendingLetter = letterAt(downX, downY, glass.dp(3));
-            letterPointer = event.getPointerId(0);
-            gliding = false;
-            trackingGlide = pendingLetter != null && alternateAnchor == null && ime.glideEnabled();
-            if (trackingGlide) {
-                glideWidth = pendingLetter.getWidth();
-                glideDistanceSquared = 0;
-                glideVisits = 0;
-                lastGlideKey = 0;
-                glidePath.clear();
-                record(downX, downY, false);
-            }
-            return false;
-        }
-        if (action == MotionEvent.ACTION_POINTER_DOWN) {
-            if (gliding) return true;
-            trackingGlide = false;
-            float x = event.getX(index), y = event.getY(index);
-            var next = letterAt(x, y);
-            boolean nextIsSpace = spaceKey != null && contains(spaceKey, (int) x, (int) y);
-            if (alternateAnchor == null && (next != null || nextIsSpace) && pendingLetter != null) {
-                // Commit rolled-over letter taps in press order, even if the second thumb lifts first.
-                pendingLetter.finishTap();
-                if (characterAnchor == pendingLetter) hideCharacterPreview();
-            }
-            if (next != null && spaceGesture != null) spaceGesture.finishTap();
-            pendingLetter = next;
-            letterPointer = event.getPointerId(index);
-            return false;
-        }
-        if (action == MotionEvent.ACTION_CANCEL) {
-            pendingLetter = null;
-            trackingGlide = false;
-            if (!gliding) return false;
-            clearGlideTrail();
-            return true;
-        }
-        boolean up = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP;
-        if (up && event.getPointerId(index) != letterPointer) return gliding;
-        if (up) pendingLetter = null;
-        if (!trackingGlide || alternateAnchor != null || (!up && action != MotionEvent.ACTION_MOVE)) return false;
-        index = event.findPointerIndex(letterPointer);
-        if (index < 0) return false;
-        float x = event.getX(index), y = event.getY(index);
-        for (int i = 0; i < event.getHistorySize(); i++) {
-            record(event.getHistoricalX(index, i), event.getHistoricalY(index, i), false);
-        }
-        record(x, y, up);
-        long elapsed = event.getEventTime() - event.getDownTime();
-        if (!gliding && deliberateGlide(elapsed, up)) {
-            var cancel = MotionEvent.obtainNoHistory(event);
-            cancel.setAction(MotionEvent.ACTION_CANCEL);
-            super.dispatchTouchEvent(cancel);
-            cancel.recycle();
-            trail.reset();
-            trail.moveTo(downX, downY);
-            gliding = true;
-        }
-        if (up) trackingGlide = false;
-        if (!gliding) return false;
-        if (up) {
-            clearGlideTrail();
-            commitGlide();
-        } else {
-            trail.lineTo(x, y);
-            postInvalidateOnAnimation();
-        }
-        return true;
     }
 
     private boolean deliberateGlide(long elapsed, boolean released) {
         if (glideVisits < (released ? 2 : 3)) return false;
-        boolean crossedMultipleKeys = glideVisits >= 3;
-        float minTravel = glideWidth * .86f;
-        long minTime = crossedMultipleKeys || glideDistanceSquared > glideWidth * glideWidth * 2f ? 24 : 48;
+        boolean multi = glideVisits >= 3;
+        float minTravel = glideWidth * (multi ? 0.90f : 1.12f);
+        long minTime = multi || glideDistanceSquared > glideWidth * glideWidth * 2f ? 24 : 55;
         return elapsed >= minTime && glideDistanceSquared >= minTravel * minTravel;
     }
 
-    private void commitGlide() {
-        for (var letter : letters) {
-            int index = ((String) letter.getTag()).charAt(0) - 'a';
-            var row = (View) letter.getParent();
-            glideX[index] = row.getLeft() + letter.getLeft() + letter.getWidth() * .5f;
-            glideY[index] = row.getTop() + letter.getTop() + letter.getHeight() * .5f;
-        }
-        float pitchX = glideX['w' - 'a'] - glideX['q' - 'a'];
-        float pitchY = glideY[0] - glideY['q' - 'a'];
-        if (pitchX <= 0 || pitchY <= 0) return;
-        for (int i = 0; i < 26; i++) {
-            glideX[i] /= pitchX;
-            glideY[i] /= pitchY;
-        }
-        ime.glide(glidePath, glideX, glideY, pitchX, pitchY);
+    private boolean commitGlide() {
+        ensureTouchModel();
+        float pitchX = touchModel.pitchX();
+        float pitchY = touchModel.pitchY();
+        if (letters.size() != 26 || pitchX <= 0f || pitchY <= 0f) return false;
+        return ime.glide(glidePath, glideX, glideY, pitchX, pitchY);
     }
 
     private void clearGlideTrail() {
         gliding = false;
         trail.reset();
         postInvalidateOnAnimation();
-    }
-
-    private KeyButton letterAt(float x, float y) {
-        return letterAt(x, y, 0);
     }
 
     private KeyButton letterAt(float x, float y, int tolerance) {
@@ -938,23 +1345,10 @@ final class KeyGrid extends LinearLayout {
         return null;
     }
 
-    private <T extends TextView> T keyAt(ArrayList<T> keys, int x, int y) {
-        for (var key : keys) {
-            if (contains(key, x, y)) return key;
-        }
-        return null;
-    }
-
-    private boolean contains(View key, int x, int y) {
-        key.getDrawingRect(bounds);
-        offsetDescendantRectToMyCoords(key, bounds);
-        return bounds.contains(x, y);
-    }
-
     private void record(float x, float y, boolean release) {
         float dx = x - downX, dy = y - downY;
         glideDistanceSquared = Math.max(glideDistanceSquared, dx * dx + dy * dy);
-        var key = letterAt(x, y);
+        var key = letterAt(x, y, 0);
         if (key == null) key = letterAt(x, y, glass.dp(release ? 5 : 2));
         char token = key == null ? 0 : ((String) key.getTag()).charAt(0);
         glidePath.add(x, y);
