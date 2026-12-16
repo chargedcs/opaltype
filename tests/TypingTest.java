@@ -2,7 +2,9 @@
 package dev.opaltype;
 
 import dev.opaltype.engine.Bangla;
+import dev.opaltype.engine.DeleteLogic;
 import dev.opaltype.engine.GlidePath;
+import dev.opaltype.engine.LearningStore;
 import dev.opaltype.engine.Lexicon;
 import dev.opaltype.engine.TouchModel;
 import java.io.BufferedReader;
@@ -68,6 +70,9 @@ public final class TypingTest {
 
         testNextLetters(english, french, bangla);
         testSpatialCorrections(english);
+        testUpgradedAutocorrect(english, french);
+        testLearningStore(english);
+        testDeleteLogic();
         testTouchModel(english);
         System.out.println("Typing engine checks passed");
     }
@@ -106,6 +111,125 @@ public final class TypingTest {
         float[] ty = {KEY_Y['t' - 'a'], KEY_Y['g' - 'a'], KEY_Y['e' - 'a']};
         assert english.correction("tge", tx, ty, KEY_X, KEY_Y).equals("the")
                 : english.correction("tge", tx, ty, KEY_X, KEY_Y);
+    }
+
+    private static void testUpgradedAutocorrect(Lexicon english, Lexicon french) {
+        assert english.correction("seperate").equals("separate") : english.correction("seperate");
+        assert english.correction("definately").equals("definitely") : english.correction("definately");
+        assert english.correction("resturant").equals("restaurant") : english.correction("resturant");
+        assert english.correction("restaraunt").equals("restaurant") : english.correction("restaraunt");
+        assert english.correction("recieve").equals("receive") : english.correction("recieve");
+        assert english.correction("neccessary").equals("necessary") : english.correction("neccessary");
+        assert english.correction("accomodate").equals("accommodate") : english.correction("accomodate");
+        assert english.correction("occurence").equals("occurrence") : english.correction("occurence");
+        assert english.correction("beleive").equals("believe") : english.correction("beleive");
+        assert english.correction("wierd").equals("weird") : english.correction("wierd");
+        assert english.correction("goverment").equals("government") : english.correction("goverment");
+        assert english.correction("enviroment").equals("environment") : english.correction("enviroment");
+        assert english.correction("calender").equals("calendar") : english.correction("calender");
+        assert english.correction("buisness").equals("business") : english.correction("buisness");
+        assert english.correction("embarassing").equals("embarrassing") : english.correction("embarassing");
+        assert english.correction("untill").equals("until") : english.correction("untill");
+        assert english.correction("arguement").equals("argument") : english.correction("arguement");
+        assert english.correction("independant").equals("independent") : english.correction("independant");
+        assert english.correction("existance").equals("existence") : english.correction("existance");
+        assert english.correction("persue").equals("pursue") : english.correction("persue");
+        assert english.correction("tommorrow").equals("tomorrow") : english.correction("tommorrow");
+        assert english.correction("hte").equals("the") : english.correction("hte");
+        assert english.correction("ehllo").equals("hello") : english.correction("ehllo");
+        assert english.correction("hwat").equals("what") : english.correction("hwat");
+        assert english.correction("nad").equals("and") : english.correction("nad");
+        assert english.correction("xthe").equals("the") : english.correction("xthe");
+        assert english.correction("helloo").equals("hello") : english.correction("helloo");
+
+        var elongated = english.suggest("helllllo", null, null, null, null, null);
+        assert elongated.autoCorrection() == null : elongated;
+        assert elongated.words().contains("hello") : elongated;
+
+        assert french.correction("tres").equals("très") : french.correction("tres");
+        assert french.correction("etre").equals("être") : french.correction("etre");
+        assert french.correction("deja").equals("déjà") : french.correction("deja");
+        assert french.correction("francais").equals("français") : french.correction("francais");
+
+        assert "I".equals(Lexicon.contraction("i", false));
+        assert Lexicon.contraction("I", false) == null;
+        assert "I'm".equals(Lexicon.contraction("im", false));
+        assert "can't".equals(Lexicon.contraction("cant", false));
+        assert "won't".equals(Lexicon.contraction("wont", false));
+        assert "what's".equals(Lexicon.contraction("whats", false));
+        assert "doesn't".equals(Lexicon.contraction("does'nt", false));
+        assert "didn't".equals(Lexicon.contraction("did'nt", false));
+        assert "it's".equals(Lexicon.contractionSuggestion("its", false));
+        assert "we're".equals(Lexicon.contractionSuggestion("were", false));
+        assert "she'll".equals(Lexicon.contractionSuggestion("shell", false));
+        assert Lexicon.contraction("its", false) == null;
+        assert Lexicon.contraction("were", false) == null;
+        assert Lexicon.contraction("shell", false) == null;
+
+        // Real words and technical tokens stay untouched.
+        assert english.correction("its").equals("its");
+        assert english.correction("were").equals("were");
+        assert english.correction("shell").equals("shell");
+        assert english.correction("colouring").equals("colouring");
+        assert english.correction("iOS").equals("iOS");
+    }
+
+    private static void testLearningStore(Lexicon english) {
+        var store = new LearningStore();
+        assert !store.recordIgnoredCorrection("EN", "brsh", "brush", 100L);
+        assert !store.recordIgnoredCorrection("EN", "brsh", "brush", 200L);
+        assert !store.isLearned("EN", "brsh");
+        assert store.recordIgnoredCorrection("EN", "brsh", "brush", 300L);
+        assert store.isLearned("EN", "brsh");
+        assert store.size() == 1;
+
+        var afterLearned = english.suggest("brsh", null, null, null, null, store.learnedWordsFor("EN"));
+        assert afterLearned.autoCorrection() == null : afterLearned;
+
+        assert !store.recordIgnoredCorrection("EN", "teh", "the", 400L);
+        assert !store.recordIgnoredCorrection("EN", "teh", "the", 500L);
+        store.recordAcceptedCorrection("EN", "teh");
+        assert !store.recordIgnoredCorrection("EN", "teh", "the", 600L);
+        assert !store.isLearned("EN", "teh");
+        assert store.recordIgnoredCorrection("EN", "teh", "the", 700L);
+        assert store.isLearned("EN", "teh");
+
+        assert store.complete("EN", "br", 3).equals(List.of("brsh"));
+
+        var reloaded = LearningStore.deserialize(store.serialize());
+        assert reloaded.size() == 2;
+        assert reloaded.isLearned("EN", "brsh");
+        assert reloaded.isLearned("EN", "teh");
+        assert reloaded.entries().get(0).word().equals("teh");
+
+        assert reloaded.remove("EN", "teh");
+        assert !reloaded.isLearned("EN", "teh");
+        assert reloaded.size() == 1;
+        reloaded.clearAll();
+        assert reloaded.size() == 0;
+    }
+
+    private static void testDeleteLogic() {
+        assert !DeleteLogic.shouldDeleteWord(1);
+        assert !DeleteLogic.shouldDeleteWord(DeleteLogic.CHAR_REPEAT_STEPS);
+        assert DeleteLogic.shouldDeleteWord(DeleteLogic.CHAR_REPEAT_STEPS + 1);
+        assert DeleteLogic.nextDelayMs(1) == 85;
+        assert DeleteLogic.nextDelayMs(DeleteLogic.CHAR_REPEAT_STEPS) <= 55;
+        int firstWordDelay = DeleteLogic.nextDelayMs(DeleteLogic.CHAR_REPEAT_STEPS + 1);
+        int lateWordDelay = DeleteLogic.nextDelayMs(DeleteLogic.CHAR_REPEAT_STEPS + 20);
+        assert firstWordDelay > lateWordDelay && lateWordDelay == 38 : firstWordDelay + " -> " + lateWordDelay;
+
+        assert DeleteLogic.wordDeleteLength("") == 0;
+        assert DeleteLogic.wordDeleteLength("hello") == 5;
+        assert DeleteLogic.wordDeleteLength("hello world") == 5;
+        assert DeleteLogic.wordDeleteLength("hello world   ") == 8;
+        assert DeleteLogic.wordDeleteLength("don't") == 5;
+        assert DeleteLogic.wordDeleteLength("hello don’t") == 5;
+        assert DeleteLogic.wordDeleteLength("first\nsecond") == 6;
+        assert DeleteLogic.wordDeleteLength("first\n") == 1;
+        assert DeleteLogic.wordDeleteLength("first\r\n") == 2;
+        assert DeleteLogic.wordDeleteLength("wait...") == 3;
+        assert DeleteLogic.wordDeleteLength("ok 👍🏽") == "👍🏽".length();
     }
 
     private static void testTouchModel(Lexicon english) {

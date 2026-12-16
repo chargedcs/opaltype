@@ -19,6 +19,7 @@ import android.widget.LinearLayout;
 import android.widget.PopupWindow;
 import android.widget.TextView;
 
+import dev.opaltype.engine.DeleteLogic;
 import dev.opaltype.engine.GlidePath;
 import dev.opaltype.engine.TouchModel;
 
@@ -1059,6 +1060,7 @@ final class KeyGrid extends LinearLayout {
                                 p.cancelled = true;
                                 p.key.setPressed(false);
                                 cancelTimer(p);
+                                if (p.held && p.role == TouchModel.ROLE_DELETE) ime.onDeleteHoldFinished();
                             }
                         }
                         continue;
@@ -1174,12 +1176,20 @@ final class KeyGrid extends LinearLayout {
                     commitPointer(p, x, y);
                 } else {
                     if (p.role == TouchModel.ROLE_SHIFT) highlightDragTarget(null);
+                    if (p.held && p.role == TouchModel.ROLE_DELETE) ime.onDeleteHoldFinished();
                     if (characterAnchor == p.key) hideCharacterPreview();
                 }
                 releasePointer(p);
                 return true;
             }
             case MotionEvent.ACTION_CANCEL -> {
+                boolean heldDelete = false;
+                for (var p : pointers) {
+                    if (p.active && p.held && p.role == TouchModel.ROLE_DELETE) {
+                        heldDelete = true;
+                        break;
+                    }
+                }
                 trackingGlide = false;
                 letterPointer = -1;
                 if (gliding) clearGlideTrail();
@@ -1190,6 +1200,7 @@ final class KeyGrid extends LinearLayout {
                 highlightDragTarget(null);
                 dismissPopups();
                 resetPointers();
+                if (heldDelete) ime.onDeleteHoldFinished();
                 return true;
             }
             default -> {
@@ -1205,11 +1216,12 @@ final class KeyGrid extends LinearLayout {
                     if (!p.active || p.committed || p.cancelled || p.key == null || !p.key.isAttachedToWindow()) return;
                     p.held = true;
                     p.repeatCount++;
-                    ime.delete();
-                    postDelayed(this, p.repeatCount < 12 ? 55 : 38);
+                    if (p.repeatCount == 1) ime.delete();
+                    else ime.deleteRepeat(DeleteLogic.shouldDeleteWord(p.repeatCount));
+                    postDelayed(this, DeleteLogic.nextDelayMs(p.repeatCount));
                 }
             };
-            postDelayed(p.timer, 350);
+            postDelayed(p.timer, DeleteLogic.INITIAL_DELAY_MS);
         } else if (p.role == TouchModel.ROLE_SPACE) {
             p.timer = () -> {
                 if (!p.active || p.committed || p.dragging || p.key == null || !p.key.isAttachedToWindow()) return;

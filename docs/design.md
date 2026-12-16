@@ -12,7 +12,7 @@ In one-handed mode, the keys move toward the selected side and a chevron restore
 
 ## Typing and editor actions
 
-The suggestion strip marks the word that automatic correction would commit and keeps the original spelling selectable. The character preview sits above the pressed key. Holding a letter with accents opens a single rounded strip. Automatic capitalization, automatic correction, character previews and smart punctuation each have a switch in Typing settings.
+The suggestion strip marks the word that automatic correction would commit and keeps the original spelling selectable, including when the cursor sits inside an existing word. Repeatedly ignoring an automatic correction learns that spelling locally so it is no longer replaced; learned words can be inspected or deleted in Opaltype settings. Holding Delete ramps from character deletion to whole words, and tapping Delete immediately after a glided word removes the whole word. The character preview sits above the pressed key. Holding a letter with accents opens a single rounded strip. Automatic capitalization, automatic correction, character previews and smart punctuation each have a switch in Typing settings.
 
 Smart punctuation attaches punctuation to a selected or glided word and preserves spaces typed manually. Canadian French uses guillemets with nonbreaking spaces. Address fields, protected fields and tool searches accept literal punctuation. Android receives each editor's requested Return action through the same Return key.
 

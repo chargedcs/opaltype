@@ -7,23 +7,30 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.regex.Pattern;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 public final class Lexicon {
-    private record Word(String text, String shape, String gesture, int rank) {}
+    public record Suggestions(List<String> words, String autoCorrection) {}
+
+    private record Word(String text, String shape, String gesture, int rank, int mask, int freqPenalty) {}
     private record Prefix(String key, Word word) {}
+    private record ScoredWord(Word word, int score) {}
+
+    private static final int INF = 1_000_000;
     private static final Pattern MARKS = Pattern.compile("\\p{M}+");
     private static final Pattern NON_LATIN = Pattern.compile("[^a-z]");
-    private static final Map<String, String> EN_CONTRACTIONS = contractions(
-            "i'm i've you're you've you'll you'd he's she's we've they've they're they'll they'd "
-            + "that's what's where's how's here's there's don't doesn't didn't isn't aren't wasn't weren't "
-            + "couldn't wouldn't shouldn't haven't hasn't hadn't mustn't y'all");
+    private static final Map<String, String> EN_CONTRACTIONS = buildEnglishContractions();
+    private static final Map<String, String> EN_CONTRACTION_SUGGESTIONS = contractions(
+            "it's we're we'll I'll she'll I'd let's");
     private static final Map<String, String> FR_CONTRACTIONS = contractions(
             "j'ai j'avais j'aime j'étais j'espère c'est c'était d'accord d'ailleurs n'est "
-            + "n'était s'il s'ils qu'il qu'ils qu'elle qu'elles aujourd'hui");
-    private static final int CORRECTION_RANK = 8_000;
+            + "n'était s'il s'ils qu'il qu'ils qu'elle qu'elles qu'on aujourd'hui");
+    private static final int CORRECTION_RANK = 25_000;
+    private static final int MAX_WORD_LEN = 24;
     private static final float[] QWERTY_X = new float[26];
     private static final float[] QWERTY_Y = new float[26];
     static {
@@ -39,21 +46,27 @@ public final class Lexicon {
     }
     private final Prefix[] sorted;
     private final Map<String, List<String>> prefixes = new HashMap<>();
-    private final Map<Character, List<Word>> initial = new HashMap<>();
+    private final Word[][] byLength = new Word[MAX_WORD_LEN + 1][];
     private final Map<Integer, List<Word>> endpoints = new HashMap<>();
-    private final java.util.Set<String> known = new java.util.HashSet<>();
+    private final Set<String> known = new HashSet<>();
     private final float[] startWeights = new float[26];
     private final float[][] bigramWeights = new float[26][26];
     private final Map<String, float[]> prefixNext = new HashMap<>();
 
     public Lexicon(List<String> ranked) {
         var search = new ArrayList<Prefix>(ranked.size());
+        @SuppressWarnings("unchecked")
+        List<Word>[] buckets = new List[MAX_WORD_LEN + 1];
+        for (int i = 0; i <= MAX_WORD_LEN; i++) buckets[i] = new ArrayList<>();
+
         for (String text : ranked) {
             if (!known.add(text)) continue;
             String folded = fold(text);
             String shape = NON_LATIN.matcher(folded).replaceAll("");
             if (shape.isEmpty()) continue;
-            var word = new Word(text, shape, squeeze(shape), known.size());
+            int rank = known.size();
+            var word = new Word(text, shape, squeeze(shape), rank, letterMask(shape),
+                    Math.round(145f * (float) Math.log1p(rank)));
             float weight = 1.0f / (12.0f + word.rank);
             startWeights[shape.charAt(0) - 'a'] += weight;
             for (int i = 0; i < shape.length() - 1; i++) {
@@ -64,8 +77,9 @@ public final class Lexicon {
                 if (shape.length() == len) bucket[26] += weight;
                 else bucket[shape.charAt(len) - 'a'] += weight;
             }
-            if (word.rank <= CORRECTION_RANK && text.codePoints().allMatch(Character::isLetter)) {
-                initial.computeIfAbsent(shape.charAt(0), key -> new ArrayList<>()).add(word);
+            if (word.rank <= CORRECTION_RANK && shape.length() <= MAX_WORD_LEN
+                    && text.codePoints().allMatch(Character::isLetter)) {
+                buckets[shape.length()].add(word);
             }
             endpoints.computeIfAbsent(pair(shape.charAt(0), shape.charAt(shape.length()-1)),
                     key -> new ArrayList<>()).add(word);
@@ -75,6 +89,9 @@ public final class Lexicon {
                 search.add(new Prefix(folded,word));
                 addPrefixes(folded,text);
             }
+        }
+        for (int i = 0; i <= MAX_WORD_LEN; i++) {
+            byLength[i] = buckets[i].toArray(new Word[0]);
         }
         logNormalize(startWeights, 26);
         for (int i = 0; i < 26; i++) logNormalize(bigramWeights[i], 26);
@@ -182,12 +199,32 @@ public final class Lexicon {
     }
 
     public String correction(String input, float[] touchX, float[] touchY, float[] keyX, float[] keyY) {
+        String auto = suggest(input, touchX, touchY, keyX, keyY, null).autoCorrection();
+        return auto != null ? auto : input;
+    }
+
+    public Suggestions suggest(String input, float[] touchX, float[] touchY, float[] keyX, float[] keyY,
+                               Set<String> personalWords) {
+        if (input == null || input.isEmpty()) return new Suggestions(List.of(), null);
         String key = input.toLowerCase(Locale.ROOT);
-        if (key.length() < 3 || key.length() > 24 || known.contains(key)
-                || !key.codePoints().allMatch(Character::isLetter)
-                || input.substring(1).codePoints().anyMatch(Character::isUpperCase)) return input;
+        if (key.length() < 2 || key.length() > MAX_WORD_LEN) return new Suggestions(List.of(), null);
+        if (input.length() > 1 && input.substring(1).codePoints().anyMatch(Character::isUpperCase)) {
+            return new Suggestions(List.of(), null);
+        }
+        if (personalWords != null && personalWords.contains(key)) {
+            return new Suggestions(List.of(), null);
+        }
+        if (known.contains(key)) {
+            return new Suggestions(List.of(), null);
+        }
+        if (!key.codePoints().allMatch(Character::isLetter)) {
+            return new Suggestions(List.of(), null);
+        }
         String query = fold(key);
-        if (query.length() != key.length() || !NON_LATIN.matcher(query).replaceAll("").equals(query)) return input;
+        if (query.length() != key.length() || !NON_LATIN.matcher(query).replaceAll("").equals(query)) {
+            return new Suggestions(List.of(), null);
+        }
+
         float[] kx = keyX != null ? keyX : QWERTY_X;
         float[] ky = keyY != null ? keyY : QWERTY_Y;
         boolean hasCoords = touchX != null && touchY != null && touchX.length >= query.length()
@@ -195,36 +232,191 @@ public final class Lexicon {
         float[] tx = hasCoords ? touchX : null;
         float[] ty = hasCoords ? touchY : null;
 
-        int best = Integer.MAX_VALUE;
-        int runnerUp = Integer.MAX_VALUE;
-        String corrected = input;
-        int firstIdx = query.charAt(0) - 'a';
-        for (int c = 0; c < 26; c++) {
-            char ch = (char) ('a' + c);
-            if (ch != query.charAt(0)) {
-                float d2 = hasCoords ? dist2(tx[0], ty[0], kx[c], ky[c])
-                        : dist2(kx[firstIdx], ky[firstIdx], kx[c], ky[c]);
-                if (d2 > (hasCoords ? 1.56f : 1.32f)) continue;
-            }
-            for (var word : initial.getOrDefault(ch, List.of())) {
-                if (Math.abs(query.length() - word.shape.length()) > 1) continue;
-                int edit = spatialEditCost(query, word.shape, word.rank, tx, ty, kx, ky);
+        int len = query.length();
+        int maxEdits;
+        int maxLenDiff;
+        int maxEditCost;
+        int autoScoreLimit;
+        int autoMargin;
+        if (len == 2) {
+            maxEdits = 1;
+            maxLenDiff = 0;
+            maxEditCost = 1150;
+            autoScoreLimit = -1;
+            autoMargin = Integer.MAX_VALUE;
+        } else if (len == 3) {
+            maxEdits = 1;
+            maxLenDiff = 1;
+            maxEditCost = 1450;
+            autoScoreLimit = 1850;
+            autoMargin = 180;
+        } else if (len == 4) {
+            maxEdits = 2;
+            maxLenDiff = 1;
+            maxEditCost = 2150;
+            autoScoreLimit = 2850;
+            autoMargin = 150;
+        } else {
+            maxEdits = 2;
+            maxLenDiff = 2;
+            maxEditCost = 2700;
+            autoScoreLimit = 3650;
+            autoMargin = 120;
+        }
+
+        int queryMask = letterMask(query);
+        int[] dp0 = new int[MAX_WORD_LEN + 1];
+        int[] dp1 = new int[MAX_WORD_LEN + 1];
+        int[] dp2 = new int[MAX_WORD_LEN + 1];
+
+        Word best0 = null, best1 = null, best2 = null;
+        int score0 = Integer.MAX_VALUE, score1 = Integer.MAX_VALUE, score2 = Integer.MAX_VALUE;
+
+        int minWlen = Math.max(2, len - maxLenDiff);
+        int maxWlen = Math.min(MAX_WORD_LEN, len + maxLenDiff);
+        for (int wlen = minWlen; wlen <= maxWlen; wlen++) {
+            Word[] bucket = byLength[wlen];
+            if (bucket == null) continue;
+            for (int b = 0; b < bucket.length; b++) {
+                Word w = bucket[b];
+                if (w.freqPenalty >= score2) continue;
+                if (Integer.bitCount(w.mask & ~queryMask) > maxEdits) continue;
+                if (Integer.bitCount(queryMask & ~w.mask) > maxEdits) continue;
+                int editLimit = Math.min(maxEditCost, score2 - w.freqPenalty - 1);
+                if (editLimit < 0) continue;
+                int edit = weightedEditCost(query, w.shape, maxEdits, editLimit, tx, ty, kx, ky, dp0, dp1, dp2);
                 if (edit < 0) continue;
-                int score = edit + word.rank;
-                if (score < best) {
-                    runnerUp = best;
-                    best = score;
-                    corrected = word.text;
-                } else {
-                    runnerUp = Math.min(runnerUp, score);
+                if (len == 3 && wlen == 2 && !hasAdjacentDuplicate(query)) {
+                    edit += 350;
+                    if (edit > editLimit) continue;
+                }
+                int score = edit + w.freqPenalty;
+                if (score < score0) {
+                    if (best0 != null && !best0.text.equals(w.text)) {
+                        if (best1 != null && !best1.text.equals(w.text)) {
+                            best2 = best1;
+                            score2 = score1;
+                        }
+                        best1 = best0;
+                        score1 = score0;
+                    }
+                    best0 = w;
+                    score0 = score;
+                } else if (score < score1 && (best0 == null || !best0.text.equals(w.text))) {
+                    if (best1 != null && !best1.text.equals(w.text)) {
+                        best2 = best1;
+                        score2 = score1;
+                    }
+                    best1 = w;
+                    score1 = score;
+                } else if (score < score2
+                        && (best0 == null || !best0.text.equals(w.text))
+                        && (best1 == null || !best1.text.equals(w.text))) {
+                    best2 = w;
+                    score2 = score;
                 }
             }
         }
-        return best < 12_000 && runnerUp - best >= 400 ? corrected : input;
+
+        var suggestions = new ArrayList<String>(3);
+        if (best0 != null) suggestions.add(best0.text);
+        if (best1 != null) suggestions.add(best1.text);
+        if (best2 != null) suggestions.add(best2.text);
+
+        String collapsedAuto = null;
+        if (hasTripleRepeat(query)) {
+            for (int limit = 2; limit >= 1; limit--) {
+                String collapsed = collapseRuns(query, limit);
+                if (!collapsed.equals(query) && known.contains(collapsed)) {
+                    if (!suggestions.contains(collapsed)) {
+                        if (suggestions.size() >= 3) suggestions.set(2, collapsed);
+                        else suggestions.add(collapsed);
+                    }
+                    if (collapsedAuto == null && query.length() - collapsed.length() <= 2) {
+                        collapsedAuto = collapsed;
+                    }
+                }
+            }
+        }
+
+        String auto = null;
+        if (len >= 3 && best0 != null && score0 <= autoScoreLimit) {
+            boolean marginOk = score1 == Integer.MAX_VALUE
+                    || (score1 - score0 >= autoMargin)
+                    || (len >= 4 && score0 <= autoScoreLimit - 600 && score1 - score0 >= 60);
+            if (marginOk) {
+                if (len == 3 && best0.shape.length() == 3) {
+                    if (allowThreeLetterAuto(query, best0, tx, ty, kx, ky)) auto = best0.text;
+                } else {
+                    auto = best0.text;
+                }
+            }
+        }
+        if (auto == null && collapsedAuto != null && len >= 3) {
+            auto = collapsedAuto;
+        }
+        return new Suggestions(List.copyOf(suggestions), auto);
+    }
+
+    private static boolean allowThreeLetterAuto(String query, Word word,
+                                                float[] tx, float[] ty, float[] kx, float[] ky) {
+        int m0 = -1, mismatches = 0;
+        for (int i = 0; i < 3; i++) {
+            if (query.charAt(i) != word.shape.charAt(i)) {
+                m0 = i;
+                mismatches++;
+            }
+        }
+        if (mismatches != 1) return true;
+        int q = query.charAt(m0) - 'a';
+        int w = word.shape.charAt(m0) - 'a';
+        float keyDist2 = dist2(kx[q], ky[q], kx[w], ky[w]);
+        float d2Target = tx != null ? dist2(tx[m0], ty[m0], kx[w], ky[w]) : keyDist2;
+        return (keyDist2 <= 2.3f && d2Target <= 0.85f) || (keyDist2 <= 1.35f && word.rank <= 250);
     }
 
     public boolean knows(String input) {
         return known.contains(input.toLowerCase(Locale.ROOT));
+    }
+
+    private static int letterMask(String shape) {
+        int mask = 0;
+        for (int i = 0; i < shape.length(); i++) {
+            mask |= 1 << (shape.charAt(i) - 'a');
+        }
+        return mask;
+    }
+
+    private static boolean hasAdjacentDuplicate(String query) {
+        for (int i = 1; i < query.length(); i++) {
+            if (query.charAt(i) == query.charAt(i - 1)) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasTripleRepeat(String query) {
+        int run = 1;
+        for (int i = 1; i < query.length(); i++) {
+            if (query.charAt(i) == query.charAt(i - 1)) {
+                if (++run >= 3) return true;
+            } else {
+                run = 1;
+            }
+        }
+        return false;
+    }
+
+    private static String collapseRuns(String text, int maxRun) {
+        var out = new StringBuilder(text.length());
+        int run = 0;
+        char prev = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            run = (c == prev) ? run + 1 : 1;
+            prev = c;
+            if (run <= maxRun) out.append(c);
+        }
+        return out.toString();
     }
 
     private static float dist2(float x1, float y1, float x2, float y2) {
@@ -232,82 +424,163 @@ public final class Lexicon {
         return dx * dx + dy * dy;
     }
 
-    private static int spatialEditCost(String query, String word, int rank,
-                                       float[] touchX, float[] touchY, float[] keyX, float[] keyY) {
+    private static int weightedEditCost(String query, String word, int maxEdits, int editLimit,
+                                        float[] tx, float[] ty, float[] kx, float[] ky,
+                                        int[] prev2, int[] prev, int[] curr) {
         int len = query.length(), wlen = word.length();
-        int diff = len - wlen;
-        if (Math.abs(diff) > 1) return -1;
-        if (diff == 0) {
-            int m0 = -1, m1 = -1, mismatches = 0;
-            for (int i = 0; i < len; i++) {
-                if (query.charAt(i) != word.charAt(i)) {
-                    if (mismatches == 0) m0 = i;
-                    else if (mismatches == 1) m1 = i;
-                    else return -1;
-                    mismatches++;
-                }
-            }
-            if (mismatches == 0) return 0;
-            if (mismatches == 2 && m1 == m0 + 1
-                    && query.charAt(m0) == word.charAt(m1)
-                    && query.charAt(m1) == word.charAt(m0)) {
-                return 3200;
-            }
-            if (mismatches == 1) {
-                int q = query.charAt(m0) - 'a', w = word.charAt(m0) - 'a';
-                float keyDist2 = dist2(keyX[q], keyY[q], keyX[w], keyY[w]);
-                float d2Target = touchX != null ? dist2(touchX[m0], touchY[m0], keyX[w], keyY[w]) : keyDist2;
-                if (len == 3 && !((keyDist2 <= 2.3f && d2Target <= 0.85f) || (keyDist2 <= 1.35f && rank <= 150))) {
-                    return -1;
-                }
-                int cost = keyDist2 <= 2.3f ? Math.round(3200 + 2600 * Math.min(d2Target, 2.5f)) : 9500;
-                if (m0 == 0 && d2Target >= 0.70f) cost += 600;
-                return cost;
-            }
-            if (len < 5 || rank > 4000) return -1;
-            int q0 = query.charAt(m0) - 'a', w0 = word.charAt(m0) - 'a';
-            int q1 = query.charAt(m1) - 'a', w1 = word.charAt(m1) - 'a';
-            float kd0 = dist2(keyX[q0], keyY[q0], keyX[w0], keyY[w0]);
-            float kd1 = dist2(keyX[q1], keyY[q1], keyX[w1], keyY[w1]);
-            if (kd0 > 1.5f || kd1 > 1.5f) return -1;
-            float dt0 = touchX != null ? dist2(touchX[m0], touchY[m0], keyX[w0], keyY[w0]) : kd0;
-            float dt1 = touchX != null ? dist2(touchX[m1], touchY[m1], keyX[w1], keyY[w1]) : kd1;
-            int c0 = Math.round(3200 + 2600 * Math.min(dt0, 2.0f)) + (m0 == 0 && dt0 >= 0.70f ? 600 : 0);
-            int c1 = Math.round(3200 + 2600 * Math.min(dt1, 2.0f));
-            return c0 + c1;
+        if (Math.abs(len - wlen) > maxEdits) return -1;
+
+        prev[0] = 0;
+        for (int j = 1; j <= wlen; j++) {
+            prev[j] = j <= maxEdits ? prev[j - 1] + insertionCost(word, j - 1) : INF;
         }
-        if (diff < 0) {
-            if (len == 3 && rank > 250) return -1;
-            int index = 0;
-            while (index < len && query.charAt(index) == word.charAt(index)) index++;
-            if (!word.regionMatches(index + 1, query, index, len - index)) return -1;
-            return index == 0 ? 7400 : 6800;
+        int prevRowMin = 0;
+
+        for (int i = 1; i <= len; i++) {
+            int jStart = Math.max(1, i - maxEdits);
+            int jEnd = Math.min(wlen, i + maxEdits);
+            curr[0] = i <= maxEdits ? prev[0] + deletionCost(query, i - 1, kx, ky) : INF;
+            if (jStart > 1) curr[jStart - 1] = INF;
+            if (jEnd < wlen) curr[jEnd + 1] = INF;
+
+            int rowMin = curr[0];
+            char qc = query.charAt(i - 1);
+            int delCost = deletionCost(query, i - 1, kx, ky);
+
+            for (int j = jStart; j <= jEnd; j++) {
+                char wc = word.charAt(j - 1);
+                int best = INF;
+                if (prev[j - 1] < INF) {
+                    int sub = (qc == wc) ? 0 : substitutionCost(qc, wc, i - 1, j - 1, tx, ty, kx, ky);
+                    best = Math.min(best, prev[j - 1] + sub);
+                }
+                if (prev[j] < INF) {
+                    best = Math.min(best, prev[j] + delCost);
+                }
+                if (curr[j - 1] < INF) {
+                    best = Math.min(best, curr[j - 1] + insertionCost(word, j - 1));
+                }
+                if (i >= 2 && j >= 2 && prev2[j - 2] < INF
+                        && qc == word.charAt(j - 2) && query.charAt(i - 2) == wc) {
+                    best = Math.min(best, prev2[j - 2] + 750);
+                }
+                curr[j] = best;
+                if (best < rowMin) rowMin = best;
+            }
+            if (i >= 2 && Math.min(rowMin, prevRowMin) > editLimit) return -1;
+            prevRowMin = rowMin;
+            int[] rot = prev2;
+            prev2 = prev;
+            prev = curr;
+            curr = rot;
         }
-        if (len < 4) return -1;
-        int index = 0;
-        while (index < wlen && query.charAt(index) == word.charAt(index)) index++;
-        if (!query.regionMatches(index + 1, word, index, wlen - index)) return -1;
-        int extra = query.charAt(index) - 'a';
-        boolean dup = (index > 0 && query.charAt(index - 1) - 'a' == extra)
-                || (index + 1 < len && query.charAt(index + 1) - 'a' == extra);
-        if (dup) return 5200;
-        boolean adj = (index > 0 && dist2(keyX[extra], keyY[extra],
-                keyX[query.charAt(index - 1) - 'a'], keyY[query.charAt(index - 1) - 'a']) <= 1.5f)
-                || (index + 1 < len && dist2(keyX[extra], keyY[extra],
-                keyX[query.charAt(index + 1) - 'a'], keyY[query.charAt(index + 1) - 'a']) <= 1.5f);
-        if (!adj) return 7600;
-        return index == 0 ? 7200 : 6600;
+        return prev[wlen] <= editLimit ? prev[wlen] : -1;
+    }
+
+    private static int substitutionCost(char qc, char wc, int qi, int wi,
+                                        float[] tx, float[] ty, float[] kx, float[] ky) {
+        int q = qc - 'a', w = wc - 'a';
+        float keyDist2 = dist2(kx[q], ky[q], kx[w], ky[w]);
+        float d2Target = tx != null ? dist2(tx[qi], ty[qi], kx[w], ky[w]) : keyDist2;
+        int cost;
+        if (keyDist2 <= 2.3f || (tx != null && d2Target <= 1.8f)) {
+            cost = 550 + Math.round(450f * Math.min(d2Target, 2.2f));
+        } else if (orthographicPair(qc, wc)) {
+            cost = 1250;
+        } else {
+            cost = 1650;
+        }
+        if (qi == 0 && wi == 0 && d2Target >= 0.70f) cost += 200;
+        return cost;
+    }
+
+    private static int deletionCost(String query, int index, float[] kx, float[] ky) {
+        char extra = query.charAt(index);
+        if ((index > 0 && query.charAt(index - 1) == extra)
+                || (index + 1 < query.length() && query.charAt(index + 1) == extra)) {
+            return 650;
+        }
+        if (index == 0) return 1350;
+        int e = extra - 'a';
+        boolean adj = dist2(kx[e], ky[e],
+                kx[query.charAt(index - 1) - 'a'], ky[query.charAt(index - 1) - 'a']) <= 1.5f
+                || (index + 1 < query.length() && dist2(kx[e], ky[e],
+                kx[query.charAt(index + 1) - 'a'], ky[query.charAt(index + 1) - 'a']) <= 1.5f);
+        return adj ? 950 : 1300;
+    }
+
+    private static int insertionCost(String word, int index) {
+        char target = word.charAt(index);
+        boolean doubled = (index > 0 && word.charAt(index - 1) == target)
+                || (index + 1 < word.length() && word.charAt(index + 1) == target);
+        if (doubled) return 700;
+        return index == 0 ? 1300 : 1150;
+    }
+
+    private static boolean orthographicPair(char a, char b) {
+        if (a > b) { char t = a; a = b; b = t; }
+        return (a == 'a' && (b == 'e' || b == 'i'))
+                || (a == 'e' && b == 'i')
+                || (a == 'o' && b == 'u')
+                || (a == 'c' && (b == 'k' || b == 's'))
+                || (a == 'f' && b == 'v')
+                || (a == 's' && b == 'z')
+                || (a == 'i' && b == 'y')
+                || (a == 'g' && b == 'j')
+                || (a == 'm' && b == 'n');
     }
 
     public static String contraction(String input, boolean french) {
-        if (input.isEmpty() || input.substring(1).codePoints().anyMatch(Character::isUpperCase)) return null;
-        return (french ? FR_CONTRACTIONS : EN_CONTRACTIONS).get(input.toLowerCase(Locale.ROOT));
+        if (input == null || input.isEmpty()) return null;
+        if (input.length() > 1 && input.substring(1).codePoints().anyMatch(Character::isUpperCase)) return null;
+        String lower = input.replace('’', '\'').toLowerCase(Locale.ROOT);
+        if (!french && "i".equals(lower)) {
+            return "i".equals(input) ? "I" : null;
+        }
+        Map<String, String> table = french ? FR_CONTRACTIONS : EN_CONTRACTIONS;
+        String direct = table.get(lower);
+        if (direct != null) return direct;
+        if (lower.indexOf('\'') >= 0 && !table.containsValue(lower)) {
+            String stripped = lower.replace("'", "");
+            String fixed = table.get(stripped);
+            if (fixed == null && !french) {
+                fixed = switch (stripped) {
+                    case "ill" -> "I'll";
+                    case "id" -> "I'd";
+                    default -> null;
+                };
+            }
+            if (fixed != null && !fixed.equalsIgnoreCase(lower)) return fixed;
+        }
+        return null;
+    }
+
+    public static String contractionSuggestion(String input, boolean french) {
+        if (french || input == null || input.isEmpty()) return null;
+        if (input.length() > 1 && input.substring(1).codePoints().anyMatch(Character::isUpperCase)) return null;
+        String lower = input.replace('’', '\'').toLowerCase(Locale.ROOT);
+        return EN_CONTRACTION_SUGGESTIONS.get(lower);
+    }
+
+    private static Map<String, String> buildEnglishContractions() {
+        var spellings = new HashMap<>(contractions(
+                "I'm I've you're you've you'll you'd he's she's we've they've they're they'll they'd "
+                + "that's what's whats where's how's here's there's don't doesn't didn't isn't aren't wasn't weren't "
+                + "couldn't wouldn't shouldn't haven't hasn't hadn't mustn't can't won't ain't who's y'all"));
+        spellings.put("whats", "what's");
+        spellings.put("i'm", "I'm");
+        spellings.put("i've", "I've");
+        spellings.put("i'll", "I'll");
+        spellings.put("i'd", "I'd");
+        return Map.copyOf(spellings);
     }
 
     private static Map<String, String> contractions(String words) {
-        // Pairs such as its/it's, were/we're, well/we'll and wont/won't need context.
+        // Pairs such as its/it's, were/we're, well/we'll, ill/I'll and id/I'd need context.
         var spellings = new HashMap<String, String>();
-        for (String word : words.split(" ")) spellings.put(word.replace("'", ""), word);
+        for (String word : words.split(" ")) {
+            spellings.put(word.replace("'", "").toLowerCase(Locale.ROOT), word);
+        }
         return Map.copyOf(spellings);
     }
 

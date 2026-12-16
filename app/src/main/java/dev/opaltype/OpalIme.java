@@ -48,6 +48,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import dev.opaltype.engine.Bangla;
+import dev.opaltype.engine.DeleteLogic;
 import dev.opaltype.engine.GlidePath;
 import dev.opaltype.engine.Lexicon;
 
@@ -55,6 +56,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -68,17 +70,105 @@ public final class OpalIme extends InputMethodService {
     private static final List<String> EN_START = List.of("I", "The", "Thanks");
     private static final List<String> FR_START = List.of("Je", "Le", "Merci");
     private static final java.util.Map<String, List<String>> EN_NEXT = java.util.Map.ofEntries(
-            java.util.Map.entry("i",List.of("am","have","think")), java.util.Map.entry("you",List.of("can","are","have")),
-            java.util.Map.entry("thank",List.of("you")), java.util.Map.entry("good",List.of("morning","night","luck")),
-            java.util.Map.entry("how",List.of("are","do","much")), java.util.Map.entry("see",List.of("you","the","if")),
-            java.util.Map.entry("can",List.of("you","I","be")), java.util.Map.entry("let",List.of("me","us")),
-            java.util.Map.entry("did",List.of("you","not","we")), java.util.Map.entry("are",List.of("you","we","they")));
+            java.util.Map.entry("i", List.of("am", "have", "think")),
+            java.util.Map.entry("i'm", List.of("going", "not", "sure")),
+            java.util.Map.entry("i’m", List.of("going", "not", "sure")),
+            java.util.Map.entry("i've", List.of("been", "got", "had")),
+            java.util.Map.entry("i’ve", List.of("been", "got", "had")),
+            java.util.Map.entry("you", List.of("can", "are", "have")),
+            java.util.Map.entry("we", List.of("are", "can", "have")),
+            java.util.Map.entry("they", List.of("are", "have", "were")),
+            java.util.Map.entry("it", List.of("is", "was", "would")),
+            java.util.Map.entry("it's", List.of("a", "not", "been")),
+            java.util.Map.entry("it’s", List.of("a", "not", "been")),
+            java.util.Map.entry("that", List.of("is", "was", "would")),
+            java.util.Map.entry("that's", List.of("a", "good", "why")),
+            java.util.Map.entry("that’s", List.of("a", "good", "why")),
+            java.util.Map.entry("there", List.of("is", "are", "was")),
+            java.util.Map.entry("here", List.of("is", "are", "you")),
+            java.util.Map.entry("thank", List.of("you")),
+            java.util.Map.entry("thanks", List.of("for", "so", "a")),
+            java.util.Map.entry("good", List.of("morning", "night", "luck")),
+            java.util.Map.entry("how", List.of("are", "do", "much")),
+            java.util.Map.entry("what", List.of("is", "are", "do")),
+            java.util.Map.entry("where", List.of("is", "are", "did")),
+            java.util.Map.entry("when", List.of("you", "we", "is")),
+            java.util.Map.entry("why", List.of("not", "did", "is")),
+            java.util.Map.entry("see", List.of("you", "the", "if")),
+            java.util.Map.entry("can", List.of("you", "I", "we")),
+            java.util.Map.entry("could", List.of("you", "we", "be")),
+            java.util.Map.entry("would", List.of("you", "be", "like")),
+            java.util.Map.entry("should", List.of("be", "we", "I")),
+            java.util.Map.entry("will", List.of("be", "you", "have")),
+            java.util.Map.entry("let", List.of("me", "us", "you")),
+            java.util.Map.entry("let's", List.of("go", "see", "do")),
+            java.util.Map.entry("let’s", List.of("go", "see", "do")),
+            java.util.Map.entry("did", List.of("you", "not", "we")),
+            java.util.Map.entry("do", List.of("you", "not", "we")),
+            java.util.Map.entry("don't", List.of("know", "think", "worry")),
+            java.util.Map.entry("don’t", List.of("know", "think", "worry")),
+            java.util.Map.entry("are", List.of("you", "we", "they")),
+            java.util.Map.entry("is", List.of("it", "the", "that")),
+            java.util.Map.entry("was", List.of("it", "the", "a")),
+            java.util.Map.entry("have", List.of("a", "you", "to")),
+            java.util.Map.entry("has", List.of("been", "to", "a")),
+            java.util.Map.entry("going", List.of("to", "home", "on")),
+            java.util.Map.entry("want", List.of("to", "a", "you")),
+            java.util.Map.entry("need", List.of("to", "a", "some")),
+            java.util.Map.entry("like", List.of("to", "a", "the")),
+            java.util.Map.entry("love", List.of("you", "to", "it")),
+            java.util.Map.entry("sorry", List.of("for", "to", "about")),
+            java.util.Map.entry("please", List.of("let", "send", "check")),
+            java.util.Map.entry("happy", List.of("birthday", "to", "with")),
+            java.util.Map.entry("looking", List.of("forward", "for", "at")),
+            java.util.Map.entry("sounds", List.of("good", "great", "like")),
+            java.util.Map.entry("on", List.of("the", "my", "a")),
+            java.util.Map.entry("in", List.of("the", "a", "my")),
+            java.util.Map.entry("at", List.of("the", "home", "work")),
+            java.util.Map.entry("for", List.of("the", "a", "you")),
+            java.util.Map.entry("with", List.of("the", "you", "me")),
+            java.util.Map.entry("to", List.of("the", "be", "see")),
+            java.util.Map.entry("the", List.of("best", "same", "first")),
+            java.util.Map.entry("this", List.of("is", "week", "morning")),
+            java.util.Map.entry("no", List.of("problem", "worries", "way")));
     private static final java.util.Map<String, List<String>> FR_NEXT = java.util.Map.ofEntries(
-            java.util.Map.entry("je",List.of("suis","vais","pense")), java.util.Map.entry("tu",List.of("es","peux","vas")),
-            java.util.Map.entry("merci",List.of("beaucoup","pour")), java.util.Map.entry("bonne",List.of("journée","soirée","nuit")),
-            java.util.Map.entry("vous",List.of("avez","êtes","pouvez")), java.util.Map.entry("ça",List.of("va","fait")),
-            java.util.Map.entry("à",List.of("bientôt","demain","la")), java.util.Map.entry("comment",List.of("ça","vas-tu","allez-vous")),
-            java.util.Map.entry("on",List.of("va","peut","est")), java.util.Map.entry("est",List.of("un","une","ce")));
+            java.util.Map.entry("je", List.of("suis", "vais", "pense")),
+            java.util.Map.entry("j'ai", List.of("fait", "besoin", "été")),
+            java.util.Map.entry("j’ai", List.of("fait", "besoin", "été")),
+            java.util.Map.entry("tu", List.of("es", "peux", "vas")),
+            java.util.Map.entry("il", List.of("est", "y", "a")),
+            java.util.Map.entry("elle", List.of("est", "a", "va")),
+            java.util.Map.entry("nous", List.of("sommes", "avons", "allons")),
+            java.util.Map.entry("vous", List.of("avez", "êtes", "pouvez")),
+            java.util.Map.entry("ils", List.of("sont", "ont", "vont")),
+            java.util.Map.entry("c'est", List.of("un", "une", "bien")),
+            java.util.Map.entry("c’est", List.of("un", "une", "bien")),
+            java.util.Map.entry("ce", List.of("n'est", "qui", "que")),
+            java.util.Map.entry("ça", List.of("va", "fait", "marche")),
+            java.util.Map.entry("on", List.of("va", "peut", "est")),
+            java.util.Map.entry("est", List.of("un", "une", "ce")),
+            java.util.Map.entry("merci", List.of("beaucoup", "pour", "bien")),
+            java.util.Map.entry("bonjour", List.of("à", "tout", "comment")),
+            java.util.Map.entry("bonne", List.of("journée", "soirée", "nuit")),
+            java.util.Map.entry("bon", List.of("jour", "soir", "matin")),
+            java.util.Map.entry("comment", List.of("ça", "vas-tu", "allez-vous")),
+            java.util.Map.entry("pourquoi", List.of("pas", "est-ce", "tu")),
+            java.util.Map.entry("quand", List.of("est-ce", "tu", "vous")),
+            java.util.Map.entry("où", List.of("est", "sont", "vas-tu")),
+            java.util.Map.entry("à", List.of("bientôt", "demain", "la")),
+            java.util.Map.entry("pour", List.of("le", "la", "les")),
+            java.util.Map.entry("avec", List.of("le", "la", "toi")),
+            java.util.Map.entry("dans", List.of("le", "la", "les")),
+            java.util.Map.entry("sur", List.of("le", "la", "les")),
+            java.util.Map.entry("pas", List.of("de", "du", "encore")),
+            java.util.Map.entry("plus", List.of("de", "tard", "ou")),
+            java.util.Map.entry("très", List.of("bien", "bon", "belle")),
+            java.util.Map.entry("bien", List.of("sûr", "fait", "entendu")),
+            java.util.Map.entry("d'accord", List.of("avec", "pour", "merci")),
+            java.util.Map.entry("d’accord", List.of("avec", "pour", "merci")),
+            java.util.Map.entry("désolé", List.of("pour", "de", "je")),
+            java.util.Map.entry("s'il", List.of("te", "vous", "plaît")),
+            java.util.Map.entry("s’il", List.of("te", "vous", "plaît")));
     private String previousWord = "";
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService languageWorker = Executors.newSingleThreadExecutor();
@@ -91,6 +181,7 @@ public final class OpalIme extends InputMethodService {
     KeyboardData data;
     MediaShelf media;
     Glass glass;
+    private LearnedDictionary learned;
     private ClipboardManager clipboard;
     private LinearLayout root, header;
     private KeyGrid grid;
@@ -110,16 +201,20 @@ public final class OpalIme extends InputMethodService {
     private int dictationRevision;
     private final Runnable expireCompanionReply = this::clearCompanionReply;
     private List<String> candidates = List.of();
-    private boolean sensitive, privateEditor, literalField, simpleField, locked, shifted, rail, wasSpace;
+    private boolean sensitive, noPersonalizedLearning, privateEditor, literalField, noAutoCapsField;
+    private boolean locked, shifted, rail, wasSpace;
     private String spacedWord = "";
-    private int spacedWordEnd = -1;
-    private boolean spacedWordWasGlided;
+    private int spacedWordOrigin = -1, spacedWordEnd = -1;
+    private boolean spacedWordWasGlided, spacedWordAcknowledged;
+    private String cursorWord = "";
+    private int cursorWordBefore, cursorWordAfter;
     private int symbols, side, selectionStart = -1, selectionEnd = -1;
     private boolean compositionAcknowledged;
     private int session;
     private volatile int queryRevision;
     private long shiftTime, spaceTime;
-    private String correctedFrom = "", correctedTo = "";
+    private String correctedFrom = "", correctedTo = "", correctedRaw = "", correctedTarget = "";
+    private String suppressedOnce = "";
     private TextView[] candidateViews;
     private Runnable pendingSuggestions;
     private final float[] tapX = new float[40], tapY = new float[40];
@@ -141,6 +236,8 @@ public final class OpalIme extends InputMethodService {
             getWindow().getWindow().setDecorFitsSystemWindows(false);
         }
         prefs = getSharedPreferences("opaltype", MODE_PRIVATE);
+        learned = new LearnedDictionary(this);
+        learned.registerListener(() -> main.post(this::updateCandidates));
         data = new KeyboardData(this);
         media = new MediaShelf(this);
         try { language = Language.valueOf(prefs.getString("language", "EN")); }
@@ -252,24 +349,27 @@ public final class OpalIme extends InputMethodService {
                      variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
                      variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)) ||
                 (type == InputType.TYPE_CLASS_NUMBER && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD);
-        privateEditor = sensitive || (info.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0;
+        noPersonalizedLearning = (info.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0;
+        privateEditor = sensitive || noPersonalizedLearning;
         if (privateEditor) dismissClipboardOffer();
         literalField = info.inputType == InputType.TYPE_NULL || type != InputType.TYPE_CLASS_TEXT ||
                 (variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
                  variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS ||
-                 variation == InputType.TYPE_TEXT_VARIATION_URI ||
-                 variation == InputType.TYPE_TEXT_VARIATION_FILTER);
-        simpleField = literalField || (info.inputType & InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0;
+                 variation == InputType.TYPE_TEXT_VARIATION_URI);
+        noAutoCapsField = literalField || (info.inputType & InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0
+                || variation == InputType.TYPE_TEXT_VARIATION_FILTER;
         selectionStart = info.initialSelStart;
         selectionEnd = info.initialSelEnd;
         clearComposition();
+        clearCursorWord();
         typingKeys = null;
         locked = false;
-        shifted = !simpleField && !sensitive && wantsCapitals();
+        shifted = !noAutoCapsField && !sensitive && wantsCapitals();
         wasSpace = false;
         symbols = 0;
         rail = false;
-        correctedFrom = correctedTo = "";
+        correctedFrom = correctedTo = correctedRaw = correctedTarget = "";
+        suppressedOnce = "";
         previousWord = "";
         clearSpacedWord();
         stopSpeech();
@@ -282,6 +382,7 @@ public final class OpalIme extends InputMethodService {
     @Override public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
         if (glass != null && glass.dark != Glass.dark(this)) setInputView(onCreateInputView());
+        main.post(this::inspectWordAtCursor);
     }
 
     @Override public void onWindowShown() {
@@ -306,6 +407,7 @@ public final class OpalIme extends InputMethodService {
             refreshGrid();
         }
         clearComposition();
+        clearCursorWord();
         super.onFinishInputView(finishingInput);
     }
 
@@ -313,6 +415,7 @@ public final class OpalIme extends InputMethodService {
         if (privateEditor && editor != null && prefs.getBoolean("clipboard", false)) ignoreCurrentClipboard();
         session++;
         clearComposition();
+        clearCursorWord();
         stopSpeech();
         editor = null;
         super.onFinishInput();
@@ -324,6 +427,7 @@ public final class OpalIme extends InputMethodService {
         if (languagePopup != null) languagePopup.dismiss();
         stopSpeech();
         clearCompanionReply();
+        if (learned != null) learned.unregisterListener();
         prefs.unregisterOnSharedPreferenceChangeListener(clipboardPreferenceListener);
         clipboard.removePrimaryClipChangedListener(clipboardListener);
         if (windowManager != null) windowManager.removeCrossWindowBlurEnabledListener(blurListener);
@@ -361,16 +465,20 @@ public final class OpalIme extends InputMethodService {
             else glass.rowItem(header, new View(this), 31, 1f);
             return;
         }
-        if (privateEditor) {
+        if (sensitive) {
             glass.rowItem(header, new View(this), 31, 1f);
             return;
         }
-        inlineAction(rail ? "‹" : "◇", rail ? "Close tools" : "Open tools", .52f, () -> {
-            rail = !rail;
-            drawHeader();
-            GlassMotion.appear(header, glass.dp(3));
-        });
-        if (rail) {
+        if (noPersonalizedLearning) {
+            glass.rowItem(header, new View(this), 31, .52f);
+        } else {
+            inlineAction(rail ? "‹" : "◇", rail ? "Close tools" : "Open tools", .52f, () -> {
+                rail = !rail;
+                drawHeader();
+                GlassMotion.appear(header, glass.dp(3));
+            });
+        }
+        if (rail && !noPersonalizedLearning) {
             inlineAction("Emoji", null, 1, () -> panel.open(ToolsPanel.Mode.EMOJI));
             inlineAction("GIF", "GIFs and stickers", 1, () -> panel.open(ToolsPanel.Mode.MEDIA));
             inlineAction("Paste", "Clipboard", 1, () -> panel.open(ToolsPanel.Mode.CLIPBOARD));
@@ -386,8 +494,9 @@ public final class OpalIme extends InputMethodService {
                         commitDirect(value);
                         renderCandidates();
                     } else {
-                        String word = candidateAt(index, automaticReplacement(composing.toString()));
-                        if (!word.isEmpty()) select(word);
+                        String automatic = automaticReplacement(activeSuggestionWord());
+                        String word = candidateAt(index, automatic);
+                        if (!word.isEmpty()) selectCandidate(index, word, automatic);
                     }
                 });
                 var choice = candidateViews[i];
@@ -586,7 +695,7 @@ public final class OpalIme extends InputMethodService {
     String languageLabel() { return language.label; }
     String spaceLabel() { return language.title; }
     boolean glideEnabled() {
-        return editor != null && !privateEditor && (!literalField || panel.searching()) &&
+        return editor != null && !sensitive && (!literalField || panel.searching()) &&
                 prefs.getBoolean("glide", true) && (language == Language.BN || lexicon() != null);
     }
 
@@ -694,8 +803,12 @@ public final class OpalIme extends InputMethodService {
     private void setLanguage(Language value) {
         if (language != value) stopSpeech();
         flush(false);
+        clearSpacedWord();
+        clearCursorWord();
+        suppressedOnce = "";
         language = value;
         prefs.edit().putString("language", value.name()).apply();
+        inspectWordAtCursor();
         updateCandidates();
         if (grid != null) grid.updateLanguage();
     }
@@ -731,6 +844,9 @@ public final class OpalIme extends InputMethodService {
         var ic = getCurrentInputConnection();
         if (ic == null || editor == null) return;
         clearSpacedWord();
+        clearCursorWord();
+        correctedFrom = correctedTo = correctedRaw = correctedTarget = "";
+        suppressedOnce = "";
         flush(true);
         feedback();
         if (!(editor.actionId != 0 && ic.performEditorAction(editor.actionId)) &&
@@ -767,11 +883,26 @@ public final class OpalIme extends InputMethodService {
         if (ic == null) return;
         boolean apostrophe = text.equals("'") || text.equals("’");
         boolean word = text.codePoints().allMatch(Character::isLetter) ||
-                (apostrophe && (composing.length() > 0 || !smartPunctuation()));
+                (apostrophe && (composing.length() > 0 || !cursorWord.isEmpty() || !smartPunctuation()));
         wasSpace = false;
-        correctedFrom = correctedTo = "";
-        if (!sensitive && !simpleField && word && composing.length() < 40) {
+        correctedFrom = correctedTo = correctedRaw = correctedTarget = "";
+        if (!sensitive && !literalField && word && composing.length() < 40) {
             clearSpacedWord();
+            if (composing.length() == 0 && !cursorWord.isEmpty()) {
+                suppressedOnce = "";
+                if (cursorWordAfter > 0) {
+                    ic.commitText(text, 1);
+                    inspectWordAtCursor();
+                    consumeShift();
+                    return;
+                }
+                if (cursorWordBefore > 0 && cursorWord.length() + text.length() <= 40 && reattachCursorWord(ic, text)) {
+                    consumeShift();
+                    return;
+                }
+                clearCursorWord();
+            }
+            if (composing.length() == 0) suppressedOnce = "";
             if (recordCoords && hasTapCoords && tapCount == composing.length() && tapCount < tapX.length) {
                 tapX[tapCount] = nx;
                 tapY[tapCount] = ny;
@@ -788,10 +919,32 @@ public final class OpalIme extends InputMethodService {
             showComposition(ic);
             updateCandidates();
         } else {
+            clearCursorWord();
+            suppressedOnce = "";
             flush(!word);
             commitTypedText(ic, text);
         }
         consumeShift();
+    }
+
+    private boolean reattachCursorWord(InputConnection ic, String appended) {
+        var before = ic.getSurroundingText(cursorWordBefore, 0, 0);
+        if (before == null || before.getSelectionStart() != before.getSelectionEnd()) return false;
+        int end = before.getSelectionStart();
+        if (end < cursorWordBefore) return false;
+        String current = before.getText().subSequence(end - cursorWordBefore, end)
+                .toString().replace('’', '\'');
+        if (!current.equals(cursorWord)) return false;
+        ic.beginBatchEdit();
+        ic.deleteSurroundingText(cursorWordBefore, 0);
+        composing.append(cursorWord).append(appended);
+        hasTapCoords = false;
+        tapCount = 0;
+        showComposition(ic);
+        ic.endBatchEdit();
+        clearCursorWord();
+        updateCandidates();
+        return true;
     }
 
     private void consumeShift() {
@@ -803,7 +956,7 @@ public final class OpalIme extends InputMethodService {
     }
 
     private boolean smartPunctuation() {
-        return !privateEditor && !simpleField && prefs.getBoolean("smart_punctuation", true);
+        return !privateEditor && !noAutoCapsField && prefs.getBoolean("smart_punctuation", true);
     }
 
     private String displayApostrophes(String text) {
@@ -812,7 +965,7 @@ public final class OpalIme extends InputMethodService {
     }
 
     private void commitTypedText(InputConnection ic, String text) {
-        if (text.length() == 1 && !privateEditor && !simpleField) {
+        if (text.length() == 1 && !sensitive && !literalField) {
             char symbol = text.charAt(0);
             boolean wantsSpaceRemoved = spacedWordEnd >= 0 && ".,!?;:…)]}”’»।".indexOf(symbol) >= 0;
             boolean wantsSmart = (symbol == '\'' || symbol == '"' || symbol == '-') && smartPunctuation();
@@ -851,17 +1004,34 @@ public final class OpalIme extends InputMethodService {
 
     private void clearSpacedWord() {
         spacedWord = "";
+        spacedWordOrigin = -1;
         spacedWordEnd = -1;
         spacedWordWasGlided = false;
+        spacedWordAcknowledged = false;
     }
 
     private void commitWordAndSpace(InputConnection ic, String word, boolean glided) {
         clearSpacedWord();
+        int beforePos = (selectionStart >= 0 && selectionStart == selectionEnd) ? selectionStart : -1;
         String tail = displayApostrophes(word) + " ";
         if (!ic.commitText(tail, 1)) return;
+        int expectedAfter = beforePos >= 0 ? beforePos + tail.length() : -1;
         var cursor = ic.getSurroundingText(0, 0, 0);
-        if (cursor != null && cursor.getOffset() >= 0 && cursor.getSelectionStart() == cursor.getSelectionEnd()) {
-            spacedWordEnd = cursor.getOffset() + cursor.getSelectionStart();
+        int reported = (cursor != null && cursor.getOffset() >= 0
+                && cursor.getSelectionStart() == cursor.getSelectionEnd())
+                ? cursor.getOffset() + cursor.getSelectionStart() : -1;
+        if (beforePos >= 0) {
+            spacedWordOrigin = beforePos;
+            spacedWordEnd = expectedAfter;
+            spacedWordAcknowledged = reported == expectedAfter;
+        } else if (reported >= 0) {
+            spacedWordOrigin = -1;
+            spacedWordEnd = reported;
+            spacedWordAcknowledged = false;
+        } else {
+            spacedWordOrigin = -1;
+            spacedWordEnd = -1;
+            spacedWordAcknowledged = false;
         }
         spacedWord = tail;
         spacedWordWasGlided = glided;
@@ -884,8 +1054,9 @@ public final class OpalIme extends InputMethodService {
         if (panel.searching()) { panel.append(" "); return; }
         var ic = getCurrentInputConnection();
         if (ic == null) return;
+        clearCursorWord();
         long now = SystemClock.uptimeMillis();
-        var before = wasSpace && !sensitive && !simpleField && now - spaceTime < 440
+        var before = wasSpace && !sensitive && !noAutoCapsField && now - spaceTime < 440
                 ? ic.getTextBeforeCursor(3,0) : null;
         if (before != null && before.length() >= 2 && before.charAt(before.length()-1) == ' '
                 && Character.isLetterOrDigit(before.charAt(before.length()-2))) {
@@ -894,7 +1065,7 @@ public final class OpalIme extends InputMethodService {
             ic.commitText(". ", 1);
             ic.endBatchEdit();
             wasSpace = false;
-            correctedFrom = correctedTo = "";
+            correctedFrom = correctedTo = correctedRaw = correctedTarget = "";
         } else {
             flush(true);
             commitDirect(" ");
@@ -902,7 +1073,7 @@ public final class OpalIme extends InputMethodService {
             spaceTime = now;
         }
         clearSpacedWord();
-        shifted = !sensitive && !simpleField && wantsCapitals();
+        shifted = !sensitive && !noAutoCapsField && wantsCapitals();
         grid.updateShift();
         updateCandidates();
     }
@@ -933,26 +1104,48 @@ public final class OpalIme extends InputMethodService {
         }
         if (selectionStart != selectionEnd) {
             clearSpacedWord();
+            clearCursorWord();
             ic.commitText("", 1);
+            inspectWordAtCursor();
             return;
         }
         if (sensitive) {
             ic.deleteSurroundingTextInCodePoints(1, 0);
             return;
         }
-        var before = ic.getTextBeforeCursor(96, 0);
-        if (before == null || before.length() == 0) {
-            ic.deleteSurroundingTextInCodePoints(1,0);
+        int window = Math.max(96, spacedWord.length() + 4);
+        var surrounding = ic.getSurroundingText(window, 0, 0);
+        if (surrounding == null || surrounding.getSelectionStart() <= 0) {
+            var before = surrounding == null ? ic.getTextBeforeCursor(96, 0) : null;
+            if (before == null || before.length() == 0) {
+                clearSpacedWord();
+                ic.deleteSurroundingTextInCodePoints(1, 0);
+                inspectWordAtCursor();
+                return;
+            }
+            String prefix = before.toString();
+            performSingleDelete(ic, prefix, -1);
             return;
         }
-        String prefix = before.toString();
+        int selPos = surrounding.getOffset() >= 0 && surrounding.getSelectionStart() == surrounding.getSelectionEnd()
+                ? surrounding.getOffset() + surrounding.getSelectionStart() : -1;
+        String prefix = surrounding.getText().subSequence(0, surrounding.getSelectionStart()).toString();
+        performSingleDelete(ic, prefix, selPos);
+    }
+
+    private void performSingleDelete(InputConnection ic, String prefix, int selPos) {
         if (!correctedFrom.isEmpty() && prefix.endsWith(correctedTo + " ")) {
             ic.beginBatchEdit();
-            ic.deleteSurroundingText(correctedTo.length()+1, 0);
+            ic.deleteSurroundingText(correctedTo.length() + 1, 0);
             ic.commitText(correctedFrom, 1);
             ic.endBatchEdit();
-            correctedFrom = correctedTo = "";
-        } else if (spacedWordWasGlided && prefix.endsWith(spacedWord)) {
+            if (!privateEditor && !correctedRaw.isEmpty()) {
+                learned.recordIgnoredCorrection(language.name(), correctedRaw, correctedTarget);
+            }
+            suppressedOnce = correctedRaw.toLowerCase(Locale.ROOT);
+            correctedFrom = correctedTo = correctedRaw = correctedTarget = "";
+        } else if (spacedWordWasGlided && !spacedWord.isEmpty() && prefix.endsWith(spacedWord)
+                && (spacedWordEnd < 0 || selPos < 0 || selPos == spacedWordEnd)) {
             ic.deleteSurroundingText(spacedWord.length(), 0);
         } else {
             clusters.setText(prefix);
@@ -961,13 +1154,79 @@ public final class OpalIme extends InputMethodService {
             ic.deleteSurroundingText(end - Math.max(0, start), 0);
         }
         clearSpacedWord();
-        updateCandidates();
+        shifted = !sensitive && !noAutoCapsField && wantsCapitals();
+        if (grid != null) grid.updateShift();
+        inspectWordAtCursor();
+    }
+
+    void deleteRepeat(boolean byWord) {
+        feedback();
+        if (panel.searching()) { panel.erase(); return; }
+        var ic = getCurrentInputConnection();
+        if (ic == null) return;
+        wasSpace = false;
+        clearSpacedWord();
+        clearCursorWord();
+        correctedFrom = correctedTo = correctedRaw = correctedTarget = "";
+        suppressedOnce = "";
+        if (editor != null && editor.inputType == InputType.TYPE_NULL) {
+            sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL);
+            return;
+        }
+        if (sensitive) {
+            ic.deleteSurroundingTextInCodePoints(1, 0);
+            return;
+        }
+        if (composing.length() > 0) {
+            if (byWord) {
+                ic.setComposingText("", 1);
+                ic.finishComposingText();
+                clearComposition();
+            } else {
+                composing.setLength(composing.offsetByCodePoints(composing.length(), -1));
+                tapCount = Math.min(tapCount, composing.length());
+                showComposition(ic);
+                if (composing.length() == 0) {
+                    ic.finishComposingText();
+                    compositionAcknowledged = false;
+                    tapCount = 0;
+                    hasTapCoords = true;
+                }
+            }
+            return;
+        }
+        if (selectionStart != selectionEnd) {
+            ic.commitText("", 1);
+            return;
+        }
+        var before = ic.getTextBeforeCursor(byWord ? 128 : 96, 0);
+        if (before == null || before.length() == 0) {
+            ic.deleteSurroundingTextInCodePoints(1, 0);
+            return;
+        }
+        if (byWord) {
+            int count = DeleteLogic.wordDeleteLength(before);
+            ic.deleteSurroundingText(Math.max(1, count), 0);
+        } else {
+            clusters.setText(before.toString());
+            int end = clusters.last();
+            int start = clusters.previous();
+            ic.deleteSurroundingText(end - Math.max(0, start), 0);
+        }
+    }
+
+    void onDeleteHoldFinished() {
+        shifted = !sensitive && !noAutoCapsField && wantsCapitals();
+        if (grid != null) grid.updateShift();
+        if (composing.length() > 0) updateCandidates();
+        else inspectWordAtCursor();
     }
 
     void moveCursor(int delta, boolean selecting) {
         flush(false);
         clearSpacedWord();
-        correctedFrom = correctedTo = "";
+        clearCursorWord();
+        correctedFrom = correctedTo = correctedRaw = correctedTarget = "";
         int key = delta > 0 ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT;
         for (int n = 0; n < Math.min(10, Math.abs(delta)); n++) cursorEvent(key, selecting);
     }
@@ -975,7 +1234,8 @@ public final class OpalIme extends InputMethodService {
     void moveCursorLine(boolean forward, boolean selecting) {
         flush(false);
         clearSpacedWord();
-        correctedFrom = correctedTo = "";
+        clearCursorWord();
+        correctedFrom = correctedTo = correctedRaw = correctedTarget = "";
         cursorEvent(forward ? KeyEvent.KEYCODE_DPAD_DOWN : KeyEvent.KEYCODE_DPAD_UP, selecting);
     }
 
@@ -1003,7 +1263,24 @@ public final class OpalIme extends InputMethodService {
         }
         boolean afterTypedWord = composing.length() != 0;
         flush(false);
-        if (afterTypedWord) ic.commitText(" ", 1);
+        clearCursorWord();
+        suppressedOnce = "";
+        correctedFrom = correctedTo = correctedRaw = correctedTarget = "";
+        boolean needsLeadingSpace = afterTypedWord;
+        if (!needsLeadingSpace && selectionStart == selectionEnd) {
+            var before = ic.getTextBeforeCursor(1, 0);
+            if (before != null && before.length() > 0) {
+                int cp = Character.codePointBefore(before, before.length());
+                needsLeadingSpace = Character.isLetterOrDigit(cp) || ".,!?;:…)]}”’»".indexOf(cp) >= 0;
+            }
+        }
+        if (needsLeadingSpace) {
+            ic.commitText(" ", 1);
+            if (selectionStart >= 0 && selectionStart == selectionEnd) {
+                selectionStart++;
+                selectionEnd++;
+            }
+        }
         String value = language != Language.BN && uppercase() ? matchCase("A", decoded) : decoded;
         commitWordAndSpace(ic, value, true);
         previousWord = value.toLowerCase(Locale.ROOT);
@@ -1024,17 +1301,41 @@ public final class OpalIme extends InputMethodService {
         super.onUpdateSelection(oldStart,oldEnd,newStart,newEnd,candStart,candEnd);
         selectionStart = newStart;
         selectionEnd = newEnd;
-        if (spacedWordEnd >= 0 && oldStart == spacedWordEnd && oldEnd == spacedWordEnd
-                && (newStart != spacedWordEnd || newEnd != spacedWordEnd)) clearSpacedWord();
-        if (composing.length() == 0) return;
-        if (newStart == newEnd && candStart >= 0 && candEnd == newEnd) {
-            compositionAcknowledged = true;
-        } else if (compositionAcknowledged) {
-            var ic = getCurrentInputConnection();
-            if (ic != null && candStart >= 0) ic.finishComposingText();
-            clearComposition();
-            updateCandidates();
+        if (!spacedWord.isEmpty()) {
+            if (newStart != newEnd) {
+                clearSpacedWord();
+            } else if (spacedWordEnd >= 0) {
+                if (newStart == spacedWordEnd) {
+                    spacedWordAcknowledged = true;
+                } else if (spacedWordOrigin < 0 && !spacedWordAcknowledged
+                        && newStart == spacedWordEnd + spacedWord.length()) {
+                    spacedWordEnd = newStart;
+                    spacedWordAcknowledged = true;
+                } else if (spacedWordAcknowledged
+                        || (spacedWordOrigin >= 0 && newStart != spacedWordOrigin)
+                        || (spacedWordOrigin < 0 && newStart != spacedWordEnd)) {
+                    clearSpacedWord();
+                }
+            } else {
+                spacedWordEnd = newStart;
+                spacedWordAcknowledged = true;
+            }
         }
+        if (composing.length() > 0) {
+            if (newStart == newEnd && candStart >= 0 && candEnd == newEnd) {
+                compositionAcknowledged = true;
+                return;
+            }
+            if (compositionAcknowledged) {
+                var ic = getCurrentInputConnection();
+                if (ic != null && candStart >= 0) ic.finishComposingText();
+                clearComposition();
+                suppressedOnce = "";
+                inspectWordAtCursor();
+            }
+            return;
+        }
+        inspectWordAtCursor();
     }
 
     void flush(boolean allowCorrection) {
@@ -1047,16 +1348,25 @@ public final class OpalIme extends InputMethodService {
         } else if (allowCorrection) {
             String replacement = automaticReplacement(raw);
             var model = lexicon();
-            if (replacement == null && model != null && allowsCorrection()) {
+            if (replacement == null && model != null && allowsCorrection()
+                    && !predictionInput.equals(raw)
+                    && !raw.toLowerCase(Locale.ROOT).equals(suppressedOnce)
+                    && (privateEditor || !learned.isLearned(language.name(), raw))) {
                 boolean coords = hasTapCoords && hasKeyLayout && tapCount == raw.length();
-                replacement = matchCase(raw, coords
-                        ? model.correction(raw, tapX, tapY, keyX, keyY)
-                        : model.correction(raw));
+                Set<String> personal = privateEditor ? null : learned.learnedWordsFor(language.name());
+                var suggestion = coords
+                        ? model.suggest(raw, tapX, tapY, keyX, keyY, personal)
+                        : model.suggest(raw, null, null, null, null, personal);
+                if (suggestion.autoCorrection() != null) {
+                    replacement = matchCase(raw, suggestion.autoCorrection());
+                }
             }
             if (replacement != null) output = replacement;
             if (!raw.equals(output)) {
                 correctedFrom = displayApostrophes(raw);
                 correctedTo = displayApostrophes(output);
+                correctedRaw = raw;
+                correctedTarget = output;
             }
         }
         if (ic != null) ic.commitText(displayApostrophes(output), 1);
@@ -1065,12 +1375,62 @@ public final class OpalIme extends InputMethodService {
         updateCandidates();
     }
 
-    private void select(String word) {
+    private void selectCandidate(int index, String word, String automatic) {
         var ic = getCurrentInputConnection();
         if (ic == null) return;
-        commitWordAndSpace(ic, word, false);
-        previousWord = word.toLowerCase(Locale.ROOT);
-        clearComposition();
+        String activeWord = activeSuggestionWord();
+        if (index == 0 && automatic != null) {
+            if (!privateEditor) learned.recordIgnoredCorrection(language.name(), word, automatic);
+            suppressedOnce = word.toLowerCase(Locale.ROOT);
+            if (composing.length() > 0) {
+                commitWordAndSpace(ic, word, false);
+                previousWord = word.toLowerCase(Locale.ROOT);
+                clearComposition();
+                shifted = false;
+                grid.updateShift();
+                updateCandidates();
+            } else {
+                predictionInput = activeWord;
+                predictionCorrection = "";
+                renderCandidates();
+            }
+            return;
+        }
+        if (!privateEditor && !activeWord.isEmpty() && !word.equalsIgnoreCase(activeWord)) {
+            learned.recordAcceptedCorrection(language.name(), activeWord);
+        }
+        suppressedOnce = "";
+        correctedFrom = correctedTo = correctedRaw = correctedTarget = "";
+        if (composing.length() > 0) {
+            commitWordAndSpace(ic, word, false);
+            previousWord = word.toLowerCase(Locale.ROOT);
+            clearComposition();
+        } else if (!cursorWord.isEmpty()) {
+            var surrounding = ic.getSurroundingText(cursorWordBefore, cursorWordAfter + 1, 0);
+            boolean appendSpace = cursorWordAfter == 0;
+            if (surrounding != null && surrounding.getSelectionStart() == surrounding.getSelectionEnd()
+                    && surrounding.getSelectionStart() >= cursorWordBefore
+                    && surrounding.getText().length() - surrounding.getSelectionEnd() >= cursorWordAfter) {
+                int sel = surrounding.getSelectionStart();
+                int afterIdx = sel + cursorWordAfter;
+                if (appendSpace && afterIdx < surrounding.getText().length()) {
+                    char nextChar = surrounding.getText().charAt(afterIdx);
+                    if (Character.isWhitespace(nextChar) || ".,!?;:…)]}”’»।".indexOf(nextChar) >= 0) {
+                        appendSpace = false;
+                    }
+                }
+                ic.beginBatchEdit();
+                ic.deleteSurroundingText(cursorWordBefore, cursorWordAfter);
+                if (appendSpace) commitWordAndSpace(ic, word, false);
+                else ic.commitText(displayApostrophes(word), 1);
+                ic.endBatchEdit();
+                previousWord = word.toLowerCase(Locale.ROOT);
+            }
+            clearCursorWord();
+        } else {
+            commitWordAndSpace(ic, word, false);
+            previousWord = word.toLowerCase(Locale.ROOT);
+        }
         shifted = false;
         grid.updateShift();
         updateCandidates();
@@ -1081,6 +1441,7 @@ public final class OpalIme extends InputMethodService {
     void insertFromPanel(String text, boolean close) {
         if (privateEditor) return;
         flush(false);
+        clearCursorWord();
         commitDirect(text);
         if (close) panel.open(ToolsPanel.Mode.NONE);
     }
@@ -1105,6 +1466,8 @@ public final class OpalIme extends InputMethodService {
         var ic = getCurrentInputConnection();
         if (ic == null || !accepts(item.mime())) return false;
         flush(false);
+        clearSpacedWord();
+        clearCursorWord();
         var info = new InputContentInfo(item.uri(), new ClipDescription(item.title(),
                 new String[] {item.mime()}), item.link());
         return ic.commitContent(info, InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null);
@@ -1124,7 +1487,7 @@ public final class OpalIme extends InputMethodService {
     }
 
     boolean fillNextLetters(float[] outWeights, float[] outEndWeight) {
-        if (privateEditor || simpleField || panel.searching()) return false;
+        if (sensitive || literalField || panel.searching()) return false;
         String raw = composing.toString();
         if (language == Language.BN) {
             outEndWeight[0] = raw.isEmpty() ? 0f : bangla.nextLetters(raw, outWeights);
@@ -1136,15 +1499,130 @@ public final class OpalIme extends InputMethodService {
         return true;
     }
 
+    private void clearCursorWord() {
+        cursorWord = "";
+        cursorWordBefore = 0;
+        cursorWordAfter = 0;
+    }
+
+    private String activeSuggestionWord() {
+        return composing.length() > 0 ? composing.toString() : cursorWord;
+    }
+
+    private static boolean isWordChar(int cp) {
+        if (Character.isLetter(cp)) return true;
+        int type = Character.getType(cp);
+        return type == Character.NON_SPACING_MARK || type == Character.COMBINING_SPACING_MARK;
+    }
+
+    private static boolean isApostrophe(int cp) {
+        return cp == '\'' || cp == '’';
+    }
+
+    private void inspectWordAtCursor() {
+        if (sensitive || literalField || (panel != null && panel.searching()) || composing.length() > 0) return;
+        var ic = getCurrentInputConnection();
+        if (ic == null) {
+            boolean changed = !cursorWord.isEmpty() || !previousWord.isEmpty();
+            clearCursorWord();
+            if (changed) updateCandidates(false);
+            return;
+        }
+        var surrounding = ic.getSurroundingText(40, 40, 0);
+        if (surrounding == null || surrounding.getSelectionStart() != surrounding.getSelectionEnd()) {
+            boolean changed = !cursorWord.isEmpty();
+            clearCursorWord();
+            if (changed) updateCandidates(false);
+            return;
+        }
+        CharSequence text = surrounding.getText();
+        int sel = surrounding.getSelectionStart();
+        if (sel < 0 || sel > text.length()) {
+            boolean changed = !cursorWord.isEmpty();
+            clearCursorWord();
+            if (changed) updateCandidates(false);
+            return;
+        }
+        int wStart = sel;
+        while (wStart > 0) {
+            int cp = Character.codePointBefore(text, wStart);
+            if (isWordChar(cp)) {
+                wStart -= Character.charCount(cp);
+            } else if (isApostrophe(cp) && wStart > 1 && isWordChar(Character.codePointBefore(text, wStart - 1))) {
+                wStart -= 1;
+            } else {
+                break;
+            }
+        }
+        int wEnd = sel;
+        while (wEnd < text.length()) {
+            int cp = Character.codePointAt(text, wEnd);
+            if (isWordChar(cp)) {
+                wEnd += Character.charCount(cp);
+            } else if (isApostrophe(cp) && wEnd + 1 < text.length() && isWordChar(Character.codePointAt(text, wEnd + 1))) {
+                wEnd += 1;
+            } else {
+                break;
+            }
+        }
+        String newWord = "";
+        int newBefore = 0;
+        int newAfter = 0;
+        String newPrev;
+        if (wEnd > wStart && wEnd - wStart <= 40) {
+            newWord = text.subSequence(wStart, wEnd).toString().replace('’', '\'');
+            newBefore = sel - wStart;
+            newAfter = wEnd - sel;
+            newPrev = previousWordBefore(text, wStart);
+        } else {
+            newPrev = previousWordBefore(text, sel);
+        }
+        if (newWord.equals(cursorWord) && newBefore == cursorWordBefore && newAfter == cursorWordAfter
+                && newPrev.equals(previousWord)) {
+            return;
+        }
+        cursorWord = newWord;
+        cursorWordBefore = newBefore;
+        cursorWordAfter = newAfter;
+        previousWord = newPrev;
+        updateCandidates(true);
+    }
+
+    private static String previousWordBefore(CharSequence text, int pos) {
+        int end = pos;
+        while (end > 0) {
+            char c = text.charAt(end - 1);
+            if (c == ' ' || c == '\t' || c == '\u00a0') end--;
+            else break;
+        }
+        int start = end;
+        while (start > 0) {
+            int cp = Character.codePointBefore(text, start);
+            if (isWordChar(cp)) {
+                start -= Character.charCount(cp);
+            } else if (isApostrophe(cp) && start > 1 && isWordChar(Character.codePointBefore(text, start - 1))) {
+                start -= 1;
+            } else {
+                break;
+            }
+        }
+        if (end <= start) return "";
+        return text.subSequence(start, end).toString().replace('’', '\'').toLowerCase(Locale.ROOT);
+    }
+
     private Lexicon lexicon() { return language == Language.EN ? english : language == Language.FR ? french : null; }
     private String predictionInput = "", predictionCorrection = "";
 
     private void updateCandidates() {
+        updateCandidates(false);
+    }
+
+    private void updateCandidates(boolean immediate) {
         if (pendingSuggestions != null) main.removeCallbacks(pendingSuggestions);
         final int revision = ++queryRevision;
-        String raw = composing.toString();
+        String raw = activeSuggestionWord();
         Lexicon model = lexicon();
-        if (privateEditor || simpleField) {
+        if (sensitive || literalField) {
             candidates = List.of();
         } else if (raw.isEmpty()) {
             candidates = language == Language.BN ? List.of("আমি","তুমি","ভালো")
@@ -1153,63 +1631,93 @@ public final class OpalIme extends InputMethodService {
         } else if (language == Language.BN) {
             candidates = bangla.candidates(raw);
         } else {
-            var top = new ArrayList<String>();
-            top.add(raw);
+            var completions = model != null ? model.complete(raw) : List.<String>of();
+            var learnedCompletions = privateEditor ? List.<String>of() : learned.complete(language.name(), raw, 2);
+            String contractionChoice = Lexicon.contractionSuggestion(raw, language == Language.FR);
+            candidates = mergeCandidates(raw, List.of(), completions, learnedCompletions, contractionChoice);
             if (model != null) {
-                var completions = model.complete(raw);
-                for (var word : completions) {
-                    String output = matchCase(raw, word);
-                    if (!top.contains(output)) top.add(output);
-                    if (top.size() == 3) break;
-                }
-                final float[] txSnap = hasTapCoords && hasKeyLayout && tapCount == raw.length()
-                        ? java.util.Arrays.copyOf(tapX, tapCount) : null;
+                boolean useCoords = composing.length() > 0 && hasTapCoords && hasKeyLayout && tapCount == raw.length();
+                final float[] txSnap = useCoords ? java.util.Arrays.copyOf(tapX, tapCount) : null;
                 final float[] tySnap = txSnap != null ? java.util.Arrays.copyOf(tapY, tapCount) : null;
                 final float[] kxSnap = txSnap != null ? java.util.Arrays.copyOf(keyX, 26) : null;
                 final float[] kySnap = txSnap != null ? java.util.Arrays.copyOf(keyY, 26) : null;
+                final Set<String> personal = privateEditor ? null : learned.learnedWordsFor(language.name());
                 pendingSuggestions = () -> languageWorker.execute(() -> {
                     if (revision != queryRevision) return;
-                    String correction = matchCase(raw, model.correction(raw, txSnap, tySnap, kxSnap, kySnap));
+                    var result = model.suggest(raw, txSnap, tySnap, kxSnap, kySnap, personal);
                     main.post(() -> {
-                        if (revision != queryRevision || correction.equals(raw)) return;
+                        if (revision != queryRevision) return;
                         predictionInput = raw;
-                        predictionCorrection = correction;
-                        if (completions.isEmpty()) candidates = List.of(raw, correction);
+                        String auto = result.autoCorrection();
+                        predictionCorrection = auto != null && !raw.toLowerCase(Locale.ROOT).equals(suppressedOnce)
+                                ? matchCase(raw, auto) : "";
+                        if (!result.words().isEmpty()) {
+                            candidates = mergeCandidates(raw, result.words(), completions,
+                                    learnedCompletions, contractionChoice);
+                        }
                         renderCandidates();
                     });
                 });
-                main.postDelayed(pendingSuggestions, 40);
+                main.postDelayed(pendingSuggestions, immediate ? 0 : 20);
             }
-            candidates = top;
         }
         renderCandidates();
     }
 
+    private static List<String> mergeCandidates(String raw, List<String> spelling, List<String> completions,
+                                                List<String> learnedWords, String contractionChoice) {
+        var top = new ArrayList<String>(3);
+        top.add(raw);
+        if (contractionChoice != null) {
+            String output = matchCase(raw, contractionChoice);
+            if (!top.contains(output)) top.add(output);
+        }
+        for (String word : learnedWords) {
+            String output = matchCase(raw, word);
+            if (!top.contains(output)) top.add(output);
+            if (top.size() == 3) return top;
+        }
+        for (String word : spelling) {
+            String output = matchCase(raw, word);
+            if (!top.contains(output)) top.add(output);
+            if (top.size() == 3) return top;
+        }
+        for (String word : completions) {
+            String output = matchCase(raw, word);
+            if (!top.contains(output)) top.add(output);
+            if (top.size() == 3) return top;
+        }
+        return top;
+    }
+
     private String automaticReplacement(String raw) {
         if (raw.isEmpty() || !allowsCorrection()) return null;
-        String replacement = prefs.getString("replace:" + raw.toLowerCase(Locale.ROOT), null);
-        if (replacement == null && raw.equalsIgnoreCase("omw")) replacement = "On my way!";
-        var model = lexicon();
-        if (replacement == null && (model == null || !model.knows(raw))) {
+        String lower = raw.toLowerCase(Locale.ROOT);
+        String replacement = privateEditor ? null : prefs.getString("replace:" + lower, null);
+        if (replacement == null && !privateEditor && raw.equalsIgnoreCase("omw")) replacement = "On my way!";
+        if (lower.equals(suppressedOnce)) return null;
+        if (!privateEditor && learned.isLearned(language.name(), raw)) return null;
+        if (replacement == null) {
             String contraction = Lexicon.contraction(raw, language == Language.FR);
             if (contraction != null) replacement = matchCase(raw, contraction);
         }
-        if (replacement == null && predictionInput.equals(raw)) {
+        if (replacement == null && predictionInput.equals(raw) && !predictionCorrection.isEmpty()) {
             replacement = predictionCorrection;
         }
         return raw.equals(replacement) ? null : replacement;
     }
 
     private boolean allowsCorrection() {
-        return !privateEditor && !simpleField && language != Language.BN && prefs.getBoolean("autocorrect", true);
+        return !sensitive && !literalField && language != Language.BN && prefs.getBoolean("autocorrect", true);
     }
 
     private String candidateAt(int index, String automatic) {
+        String activeWord = activeSuggestionWord();
         if (automatic != null) {
-            if (index == 0) return composing.toString();
+            if (index == 0) return activeWord;
             if (index == 1) return automatic;
             for (String candidate : candidates) {
-                if (!candidate.contentEquals(composing) && !candidate.equals(automatic)) return candidate;
+                if (!candidate.equals(activeWord) && !candidate.equals(automatic)) return candidate;
             }
             return "";
         }
@@ -1230,7 +1738,7 @@ public final class OpalIme extends InputMethodService {
 
     private void drawCandidates() {
         if (candidateViews == null) return;
-        String automatic = automaticReplacement(composing.toString());
+        String automatic = automaticReplacement(activeSuggestionWord());
         for (int index = 0; index < candidateViews.length; index++) {
             var button = candidateViews[index];
             String value = displayApostrophes(candidateAt(index, automatic));
@@ -1261,7 +1769,7 @@ public final class OpalIme extends InputMethodService {
     }
 
     private boolean wantsCapitals() {
-        if (!prefs.getBoolean("autocapitalize", true) || simpleField || sensitive) return false;
+        if (!prefs.getBoolean("autocapitalize", true) || noAutoCapsField || sensitive) return false;
         var ic = getCurrentInputConnection();
         if (editor == null || ic == null || (editor.inputType & InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_TEXT) {
             return false;
@@ -1323,7 +1831,7 @@ public final class OpalIme extends InputMethodService {
     }
 
     private boolean offerPaste() {
-        return clipboardOffer != null && composing.length() == 0 && !privateEditor && !simpleField &&
+        return clipboardOffer != null && composing.length() == 0 && !privateEditor && !noAutoCapsField &&
                 prefs.getBoolean("clipboard", false) && SystemClock.uptimeMillis() - clipboardTime < 60_000;
     }
 
@@ -1415,7 +1923,7 @@ public final class OpalIme extends InputMethodService {
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language.tag)
                 .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                 .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, search);
-        if (!search && !simpleField) {
+        if (!search && !noAutoCapsField) {
             request.putExtra(RecognizerIntent.EXTRA_ENABLE_FORMATTING, RecognizerIntent.FORMATTING_OPTIMIZE_LATENCY);
         }
         if (!system && companionNeedsPanel) {
@@ -1568,7 +2076,8 @@ public final class OpalIme extends InputMethodService {
         if (ic == null) return;
         boolean hadWord = composing.length() > 0;
         flush(false);
-        if (!simpleField && selectionStart == selectionEnd) {
+        clearCursorWord();
+        if (!noAutoCapsField && selectionStart == selectionEnd) {
             var surrounding = ic.getSurroundingText(2, 2, 0);
             CharSequence nearby = surrounding == null ? "" : surrounding.getText();
             int start = surrounding == null ? 0 : surrounding.getSelectionStart();
@@ -1583,7 +2092,7 @@ public final class OpalIme extends InputMethodService {
         }
         commitDirect(utterance);
         wasSpace = false;
-        if (!locked) shifted = !simpleField && wantsCapitals();
+        if (!locked) shifted = !noAutoCapsField && wantsCapitals();
         grid.updateShift();
     }
 

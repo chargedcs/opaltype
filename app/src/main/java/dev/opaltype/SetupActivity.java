@@ -3,6 +3,7 @@ package dev.opaltype;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -30,14 +31,18 @@ import java.util.Locale;
 public final class SetupActivity extends Activity {
     private Glass glass;
     private SharedPreferences prefs;
+    private LearnedDictionary learned;
     private LinearLayout column;
     private TextView status;
     private TextView speechSetup;
+    private TextView learnedSummary;
+    private TextView clearLearnedButton;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         glass = new Glass(this);
         prefs = getSharedPreferences("opaltype", MODE_PRIVATE);
+        learned = new LearnedDictionary(this);
         getWindow().setDecorFitsSystemWindows(false);
         getWindow().setStatusBarColor(0);
         getWindow().setNavigationBarColor(0);
@@ -134,6 +139,18 @@ public final class SetupActivity extends Activity {
             }
         });
 
+        var learnedCard = section("Learned words");
+        learnedSummary = description("");
+        learnedCard.addView(learnedSummary, -1, -2);
+        learnedSummary.setPadding(0, 0, 0, glass.dp(6));
+        var manageLearned = action(learnedCard, "Manage learned words",
+                () -> startActivity(new Intent(this, LearnedWordsActivity.class)));
+        manageLearned.setPaddingRelative(glass.dp(14), 0, glass.dp(14), 0);
+        manageLearned.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.setup_chevron, 0);
+        manageLearned.setCompoundDrawableTintList(ColorStateList.valueOf(glass.dim));
+        manageLearned.setCompoundDrawablePadding(glass.dp(4));
+        clearLearnedButton = action(learnedCard, "Delete all learned words", this::confirmClearLearned);
+
         var replacement = section("Text replacement");
         var shortcut = field(replacement, "Shortcut", InputType.TYPE_CLASS_TEXT);
         var phrase = field(replacement, "Replacement phrase", InputType.TYPE_CLASS_TEXT);
@@ -172,6 +189,32 @@ public final class SetupActivity extends Activity {
         speechSetup.setVisibility(SpeechRecognizer.isOnDeviceRecognitionAvailable(this) ? View.GONE : View.VISIBLE);
         speechSetup.setText(OfflineDictation.companion(this) == null
                 ? "Set up offline dictation" : "Open Offline Voice Input");
+        refreshLearnedSummary();
+    }
+
+    private void refreshLearnedSummary() {
+        if (learned == null || learnedSummary == null) return;
+        learned.reload();
+        int count = learned.size();
+        learnedSummary.setText(count == 0 ? "No learned words yet"
+                : count == 1 ? "1 learned word" : count + " learned words");
+        clearLearnedButton.setVisibility(count > 0 ? View.VISIBLE : View.GONE);
+    }
+
+    private void confirmClearLearned() {
+        int style = glass.dark
+                ? android.R.style.Theme_Material_Dialog_Alert
+                : android.R.style.Theme_Material_Light_Dialog_Alert;
+        new AlertDialog.Builder(this, style)
+                .setTitle("Delete all learned words?")
+                .setMessage("Opaltype will forget all learned spellings and ignored correction counts.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Delete all", (dialog, which) -> {
+                    learned.clearAll();
+                    refreshLearnedSummary();
+                    Toast.makeText(this, "All learned words deleted", Toast.LENGTH_SHORT).show();
+                })
+                .show();
     }
 
     private void header() {
