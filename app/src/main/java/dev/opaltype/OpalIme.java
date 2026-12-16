@@ -202,7 +202,7 @@ public final class OpalIme extends InputMethodService {
     private final Runnable expireCompanionReply = this::clearCompanionReply;
     private List<String> candidates = List.of();
     private boolean sensitive, noPersonalizedLearning, privateEditor, literalField, noAutoCapsField;
-    private boolean locked, shifted, rail, wasSpace;
+    private boolean locked, shifted, autoShifted, composingManualCap, cursorWordProperNoun, rail, wasSpace;
     private String spacedWord = "";
     private int spacedWordOrigin = -1, spacedWordEnd = -1;
     private boolean spacedWordWasGlided, spacedWordAcknowledged;
@@ -236,6 +236,7 @@ public final class OpalIme extends InputMethodService {
             getWindow().getWindow().setDecorFitsSystemWindows(false);
         }
         prefs = getSharedPreferences("opaltype", MODE_PRIVATE);
+        TextReplacements.ensureDefaults(prefs);
         learned = new LearnedDictionary(this);
         learned.registerListener(() -> main.post(this::updateCandidates));
         data = new KeyboardData(this);
@@ -364,7 +365,7 @@ public final class OpalIme extends InputMethodService {
         clearCursorWord();
         typingKeys = null;
         locked = false;
-        shifted = !noAutoCapsField && !sensitive && wantsCapitals();
+        updateAutoShift();
         wasSpace = false;
         symbols = 0;
         rail = false;
@@ -701,6 +702,7 @@ public final class OpalIme extends InputMethodService {
 
     void shift() {
         long now = SystemClock.uptimeMillis();
+        autoShifted = false;
         if (locked) { locked = false; shifted = false; shiftTime = 0; }
         else if (shiftTime != 0 && now - shiftTime < 350) { locked = true; shifted = true; }
         else { shifted = !shifted; shiftTime = now; }
@@ -854,7 +856,7 @@ public final class OpalIme extends InputMethodService {
             if (editor.inputType == InputType.TYPE_NULL) sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER);
             else ic.commitText("\n",1);
         }
-        shifted = wantsCapitals();
+        updateAutoShift();
         grid.updateShift();
     }
 
@@ -902,7 +904,11 @@ public final class OpalIme extends InputMethodService {
                 }
                 clearCursorWord();
             }
-            if (composing.length() == 0) suppressedOnce = "";
+            if (composing.length() == 0) {
+                suppressedOnce = "";
+                composingManualCap = !text.isEmpty() && Character.isUpperCase(text.charAt(0))
+                        && !autoShifted && !locked;
+            }
             if (recordCoords && hasTapCoords && tapCount == composing.length() && tapCount < tapX.length) {
                 tapX[tapCount] = nx;
                 tapY[tapCount] = ny;
@@ -935,9 +941,11 @@ public final class OpalIme extends InputMethodService {
         String current = before.getText().subSequence(end - cursorWordBefore, end)
                 .toString().replace('’', '\'');
         if (!current.equals(cursorWord)) return false;
+        boolean manualCap = cursorWordProperNoun;
         ic.beginBatchEdit();
         ic.deleteSurroundingText(cursorWordBefore, 0);
         composing.append(cursorWord).append(appended);
+        composingManualCap = manualCap;
         hasTapCoords = false;
         tapCount = 0;
         showComposition(ic);
@@ -948,11 +956,18 @@ public final class OpalIme extends InputMethodService {
     }
 
     private void consumeShift() {
+        autoShifted = false;
         if (shifted && !locked) {
             shifted = false;
             shiftTime = 0;
             grid.updateShift();
         }
+    }
+
+    private void updateAutoShift() {
+        boolean auto = !sensitive && !noAutoCapsField && wantsCapitals();
+        shifted = auto;
+        autoShifted = auto;
     }
 
     private boolean smartPunctuation() {
@@ -1073,7 +1088,7 @@ public final class OpalIme extends InputMethodService {
             spaceTime = now;
         }
         clearSpacedWord();
-        shifted = !sensitive && !noAutoCapsField && wantsCapitals();
+        updateAutoShift();
         grid.updateShift();
         updateCandidates();
     }
@@ -1154,7 +1169,7 @@ public final class OpalIme extends InputMethodService {
             ic.deleteSurroundingText(end - Math.max(0, start), 0);
         }
         clearSpacedWord();
-        shifted = !sensitive && !noAutoCapsField && wantsCapitals();
+        updateAutoShift();
         if (grid != null) grid.updateShift();
         inspectWordAtCursor();
     }
@@ -1216,7 +1231,7 @@ public final class OpalIme extends InputMethodService {
     }
 
     void onDeleteHoldFinished() {
-        shifted = !sensitive && !noAutoCapsField && wantsCapitals();
+        updateAutoShift();
         if (grid != null) grid.updateShift();
         if (composing.length() > 0) updateCandidates();
         else inspectWordAtCursor();
@@ -1285,6 +1300,7 @@ public final class OpalIme extends InputMethodService {
         commitWordAndSpace(ic, value, true);
         previousWord = value.toLowerCase(Locale.ROOT);
         shifted = false;
+        autoShifted = false;
         grid.updateShift();
         updateCandidates();
         return true;
@@ -1354,9 +1370,11 @@ public final class OpalIme extends InputMethodService {
                     && (privateEditor || !learned.isLearned(language.name(), raw))) {
                 boolean coords = hasTapCoords && hasKeyLayout && tapCount == raw.length();
                 Set<String> personal = privateEditor ? null : learned.learnedWordsFor(language.name());
+                boolean proper = activeProperNoun();
+                boolean french = language == Language.FR;
                 var suggestion = coords
-                        ? model.suggest(raw, tapX, tapY, keyX, keyY, personal)
-                        : model.suggest(raw, null, null, null, null, personal);
+                        ? model.suggest(raw, tapX, tapY, keyX, keyY, personal, proper, french)
+                        : model.suggest(raw, null, null, null, null, personal, proper, french);
                 if (suggestion.autoCorrection() != null) {
                     replacement = matchCase(raw, suggestion.autoCorrection());
                 }
@@ -1387,6 +1405,7 @@ public final class OpalIme extends InputMethodService {
                 previousWord = word.toLowerCase(Locale.ROOT);
                 clearComposition();
                 shifted = false;
+                autoShifted = false;
                 grid.updateShift();
                 updateCandidates();
             } else {
@@ -1432,6 +1451,7 @@ public final class OpalIme extends InputMethodService {
             previousWord = word.toLowerCase(Locale.ROOT);
         }
         shifted = false;
+        autoShifted = false;
         grid.updateShift();
         updateCandidates();
     }
@@ -1476,6 +1496,7 @@ public final class OpalIme extends InputMethodService {
     private void clearComposition() {
         composing.setLength(0);
         compositionAcknowledged = false;
+        composingManualCap = false;
         predictionInput = predictionCorrection = "";
         tapCount = 0;
         hasTapCoords = true;
@@ -1503,6 +1524,11 @@ public final class OpalIme extends InputMethodService {
         cursorWord = "";
         cursorWordBefore = 0;
         cursorWordAfter = 0;
+        cursorWordProperNoun = false;
+    }
+
+    private boolean activeProperNoun() {
+        return composing.length() > 0 ? composingManualCap : cursorWordProperNoun;
     }
 
     private String activeSuggestionWord() {
@@ -1568,24 +1594,41 @@ public final class OpalIme extends InputMethodService {
         String newWord = "";
         int newBefore = 0;
         int newAfter = 0;
+        boolean newProperNoun = false;
         String newPrev;
         if (wEnd > wStart && wEnd - wStart <= 40) {
             newWord = text.subSequence(wStart, wEnd).toString().replace('’', '\'');
             newBefore = sel - wStart;
             newAfter = wEnd - sel;
             newPrev = previousWordBefore(text, wStart);
+            boolean startsUpper = Character.isUpperCase(newWord.charAt(0))
+                    && (newWord.length() == 1 || newWord.substring(1).codePoints().noneMatch(Character::isUpperCase));
+            newProperNoun = startsUpper && isMidSentenceBefore(text, wStart);
         } else {
             newPrev = previousWordBefore(text, sel);
         }
         if (newWord.equals(cursorWord) && newBefore == cursorWordBefore && newAfter == cursorWordAfter
-                && newPrev.equals(previousWord)) {
+                && newProperNoun == cursorWordProperNoun && newPrev.equals(previousWord)) {
             return;
         }
         cursorWord = newWord;
         cursorWordBefore = newBefore;
         cursorWordAfter = newAfter;
+        cursorWordProperNoun = newProperNoun;
         previousWord = newPrev;
         updateCandidates(true);
+    }
+
+    private static boolean isMidSentenceBefore(CharSequence text, int wStart) {
+        int i = wStart;
+        while (i > 0) {
+            char c = text.charAt(i - 1);
+            if (c == ' ' || c == '\t' || c == '\u00a0') i--;
+            else break;
+        }
+        if (i == 0) return false;
+        int prev = Character.codePointBefore(text, i);
+        return prev != '\n' && prev != '\r' && ".!?…:".indexOf(prev) < 0;
     }
 
     private static String previousWordBefore(CharSequence text, int pos) {
@@ -1642,9 +1685,11 @@ public final class OpalIme extends InputMethodService {
                 final float[] kxSnap = txSnap != null ? java.util.Arrays.copyOf(keyX, 26) : null;
                 final float[] kySnap = txSnap != null ? java.util.Arrays.copyOf(keyY, 26) : null;
                 final Set<String> personal = privateEditor ? null : learned.learnedWordsFor(language.name());
+                final boolean proper = activeProperNoun();
+                final boolean french = language == Language.FR;
                 pendingSuggestions = () -> languageWorker.execute(() -> {
                     if (revision != queryRevision) return;
-                    var result = model.suggest(raw, txSnap, tySnap, kxSnap, kySnap, personal);
+                    var result = model.suggest(raw, txSnap, tySnap, kxSnap, kySnap, personal, proper, french);
                     main.post(() -> {
                         if (revision != queryRevision) return;
                         predictionInput = raw;
@@ -1694,12 +1739,14 @@ public final class OpalIme extends InputMethodService {
         if (raw.isEmpty() || !allowsCorrection()) return null;
         String lower = raw.toLowerCase(Locale.ROOT);
         String replacement = privateEditor ? null : prefs.getString("replace:" + lower, null);
-        if (replacement == null && !privateEditor && raw.equalsIgnoreCase("omw")) replacement = "On my way!";
         if (lower.equals(suppressedOnce)) return null;
         if (!privateEditor && learned.isLearned(language.name(), raw)) return null;
         if (replacement == null) {
             String contraction = Lexicon.contraction(raw, language == Language.FR);
             if (contraction != null) replacement = matchCase(raw, contraction);
+        }
+        if (replacement == null) {
+            replacement = Lexicon.properCase(raw, language == Language.FR);
         }
         if (replacement == null && predictionInput.equals(raw) && !predictionCorrection.isEmpty()) {
             replacement = predictionCorrection;
@@ -1761,6 +1808,9 @@ public final class OpalIme extends InputMethodService {
     private static String matchCase(String original, String suggestion) {
         if (original.length() > 1 && original.equals(original.toUpperCase(Locale.ROOT))) {
             return suggestion.toUpperCase(Locale.ROOT);
+        }
+        if (suggestion.length() > 1 && suggestion.substring(1).codePoints().anyMatch(Character::isUpperCase)) {
+            return suggestion;
         }
         if (!original.isEmpty() && !suggestion.isEmpty() && Character.isUpperCase(original.charAt(0))) {
             return Character.toUpperCase(suggestion.charAt(0)) + suggestion.substring(1);
@@ -2092,7 +2142,7 @@ public final class OpalIme extends InputMethodService {
         }
         commitDirect(utterance);
         wasSpace = false;
-        if (!locked) shifted = !noAutoCapsField && wantsCapitals();
+        if (!locked) updateAutoShift();
         grid.updateShift();
     }
 

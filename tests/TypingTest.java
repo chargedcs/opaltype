@@ -71,6 +71,7 @@ public final class TypingTest {
         testNextLetters(english, french, bangla);
         testSpatialCorrections(english);
         testUpgradedAutocorrect(english, french);
+        testProperNounsAndPossessives(english, french);
         testLearningStore(english);
         testDeleteLogic();
         testTouchModel(english);
@@ -172,6 +173,79 @@ public final class TypingTest {
         assert english.correction("shell").equals("shell");
         assert english.correction("colouring").equals("colouring");
         assert english.correction("iOS").equals("iOS");
+    }
+
+    private static void testProperNounsAndPossessives(Lexicon english, Lexicon french) {
+        // Mid-sentence proper nouns are not forced into common dictionary words.
+        for (String name : List.of("Kieran", "Priya", "Rohan", "Zayn", "Ananya", "Opaltype")) {
+            var res = english.suggest(name, null, null, null, null, null, true, false);
+            assert res.autoCorrection() == null : name + " -> " + res;
+        }
+
+        // Misspelled known proper nouns still autocorrect mid-sentence.
+        assert "Toronto".equals(english.suggest("Tornoto", null, null, null, null, null, true, false).autoCorrection());
+        assert "Montreal".equals(english.suggest("Montrael", null, null, null, null, null, true, false).autoCorrection());
+        assert "Wednesday".equals(english.suggest("Wendesday", null, null, null, null, null, true, false).autoCorrection());
+        assert "February".equals(english.suggest("Feburary", null, null, null, null, null, true, false).autoCorrection());
+        assert "Saturday".equals(english.suggest("Saturady", null, null, null, null, null, true, false).autoCorrection());
+        assert "michael".equals(english.suggest("Micahel", null, null, null, null, null, true, false).autoCorrection());
+        assert "david".equals(english.suggest("Davdi", null, null, null, null, null, true, false).autoCorrection());
+        assert "sarah".equals(english.suggest("Sarha", null, null, null, null, null, true, false).autoCorrection());
+        assert "Google".equals(english.suggest("Gogle", null, null, null, null, null, true, false).autoCorrection());
+
+        // Missing-apostrophe possessives on proper nouns.
+        assert "sarah's".equals(english.suggest("Sarahs", null, null, null, null, null, true, false).autoCorrection());
+        assert "david's".equals(english.suggest("Davids", null, null, null, null, null, true, false).autoCorrection());
+        assert "michael's".equals(english.suggest("Michaels", null, null, null, null, null, true, false).autoCorrection());
+        assert "emily's".equals(english.suggest("Emilys", null, null, null, null, null, true, false).autoCorrection());
+        assert "alex's".equals(english.suggest("Alexs", null, null, null, null, null, true, false).autoCorrection());
+        assert "chris's".equals(english.suggest("Chriss", null, null, null, null, null, true, false).autoCorrection());
+        assert "Canada's".equals(english.suggest("Canadas", null, null, null, null, null, true, false).autoCorrection());
+        assert "Toronto's".equals(english.suggest("Torontos", null, null, null, null, null, true, false).autoCorrection());
+        assert "Montreal's".equals(english.suggest("Montreals", null, null, null, null, null, true, false).autoCorrection());
+        assert "Vancouver's".equals(english.suggest("Vancouvers", null, null, null, null, null, true, false).autoCorrection());
+        assert "Ottawa's".equals(english.suggest("Ottawas", null, null, null, null, null, true, false).autoCorrection());
+        assert "Calgary's".equals(english.suggest("Calgarys", null, null, null, null, null, true, false).autoCorrection());
+        assert "Monday's".equals(english.suggest("Mondays", null, null, null, null, null, true, false).autoCorrection());
+
+        // Unknown proper nouns ending in 's': keep safe, offer possessive in suggestions, auto-apostrophe once learned.
+        var kierans = english.suggest("Kierans", null, null, null, null, null, true, false);
+        assert kierans.autoCorrection() == null : kierans;
+        assert kierans.words().contains("kieran's") : kierans;
+        var priyas = english.suggest("Priyas", null, null, null, null, null, true, false);
+        assert priyas.autoCorrection() == null : priyas;
+        assert priyas.words().contains("priya's") : priyas;
+        var learnedKierans = english.suggest("Kierans", null, null, null, null, java.util.Set.of("kieran"), true, false);
+        assert "kieran's".equals(learnedKierans.autoCorrection()) : learnedKierans;
+
+        // Known plural/surname ending in 's' mid-sentence: don't force replace, offer possessive.
+        var johns = english.suggest("Johns", null, null, null, null, null, true, false);
+        assert johns.autoCorrection() == null && johns.words().contains("john's") : johns;
+        var daniels = english.suggest("Daniels", null, null, null, null, null, true, false);
+        assert daniels.autoCorrection() == null && daniels.words().contains("daniel's") : daniels;
+
+        // Explicit 's possessives.
+        assert english.suggest("Sarah's", null, null, null, null, null, true, false).autoCorrection() == null;
+        assert english.suggest("Kieran's", null, null, null, null, null, true, false).autoCorrection() == null;
+        assert english.suggest("Kieran's", null, null, null, null, null, false, false).autoCorrection() == null;
+        assert english.suggest("Opaltype's", null, null, null, null, null, true, false).autoCorrection() == null;
+        assert "Toronto's".equals(english.suggest("Tornoto's", null, null, null, null, null, true, false).autoCorrection());
+        assert "sarah's".equals(english.suggest("Sarha's", null, null, null, null, null, true, false).autoCorrection());
+        assert "friend's".equals(english.suggest("freind's", null, null, null, null, null, false, false).autoCorrection());
+        assert "Canada's".equals(english.suggest("canada's", null, null, null, null, null, false, false).autoCorrection());
+
+        // Canonical proper capitalization.
+        assert "Canada".equals(Lexicon.properCase("canada", false));
+        assert "Monday".equals(Lexicon.properCase("monday", false));
+        assert "iPhone".equals(Lexicon.properCase("iphone", false));
+        assert "iOS".equals(Lexicon.properCase("ios", false));
+        assert "Toronto".equals(Lexicon.properCase("toronto", false));
+        assert Lexicon.properCase("march", false) == null;
+        assert Lexicon.properCase("may", false) == null;
+        assert Lexicon.properCase("lundi", true) == null;
+        assert Lexicon.properCase("janvier", true) == null;
+        assert "Québec".equals(Lexicon.properCase("quebec", true));
+        assert "Montréal".equals(Lexicon.properCase("montreal", true));
     }
 
     private static void testLearningStore(Lexicon english) {

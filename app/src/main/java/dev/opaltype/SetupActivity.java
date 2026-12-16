@@ -26,8 +26,6 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.util.Locale;
-
 public final class SetupActivity extends Activity {
     private Glass glass;
     private SharedPreferences prefs;
@@ -37,11 +35,13 @@ public final class SetupActivity extends Activity {
     private TextView speechSetup;
     private TextView learnedSummary;
     private TextView clearLearnedButton;
+    private TextView replacementsSummary;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         glass = new Glass(this);
         prefs = getSharedPreferences("opaltype", MODE_PRIVATE);
+        TextReplacements.ensureDefaults(prefs);
         learned = new LearnedDictionary(this);
         getWindow().setDecorFitsSystemWindows(false);
         getWindow().setStatusBarColor(0);
@@ -152,21 +152,15 @@ public final class SetupActivity extends Activity {
         clearLearnedButton = action(learnedCard, "Delete all learned words", this::confirmClearLearned);
 
         var replacement = section("Text replacement");
-        var shortcut = field(replacement, "Shortcut", InputType.TYPE_CLASS_TEXT);
-        var phrase = field(replacement, "Replacement phrase", InputType.TYPE_CLASS_TEXT);
-        action(replacement, "Save replacement", () -> {
-            String word = shortcut.getText().toString().strip().toLowerCase(Locale.ROOT);
-            if (!word.matches("[\\p{L}]{1,40}")) {
-                Toast.makeText(this, "Use one word for the shortcut", Toast.LENGTH_SHORT).show();
-                return;
-            }
-            String text = phrase.getText().toString().strip();
-            var changes = prefs.edit();
-            if (text.isEmpty()) changes.remove("replace:" + word);
-            else changes.putString("replace:" + word, text);
-            changes.apply();
-            Toast.makeText(this, text.isEmpty() ? "Shortcut removed" : "Shortcut saved", Toast.LENGTH_SHORT).show();
-        });
+        replacementsSummary = description("");
+        replacement.addView(replacementsSummary, -1, -2);
+        replacementsSummary.setPadding(0, 0, 0, glass.dp(6));
+        var manageReplacements = action(replacement, "Manage text replacements",
+                () -> startActivity(new Intent(this, TextReplacementsActivity.class)));
+        manageReplacements.setPaddingRelative(glass.dp(14), 0, glass.dp(14), 0);
+        manageReplacements.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.setup_chevron, 0);
+        manageReplacements.setCompoundDrawableTintList(ColorStateList.valueOf(glass.dim));
+        manageReplacements.setCompoundDrawablePadding(glass.dp(4));
 
         var media = section("GIFs and stickers");
         var key = field(media, "KLIPY API key", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -190,6 +184,14 @@ public final class SetupActivity extends Activity {
         speechSetup.setText(OfflineDictation.companion(this) == null
                 ? "Set up offline dictation" : "Open Offline Voice Input");
         refreshLearnedSummary();
+        refreshReplacementsSummary();
+    }
+
+    private void refreshReplacementsSummary() {
+        if (prefs == null || replacementsSummary == null) return;
+        int count = TextReplacements.count(prefs);
+        replacementsSummary.setText(count == 0 ? "No saved shortcuts"
+                : count == 1 ? "1 saved shortcut" : count + " saved shortcuts");
     }
 
     private void refreshLearnedSummary() {

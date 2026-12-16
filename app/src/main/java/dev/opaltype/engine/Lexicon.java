@@ -20,6 +20,8 @@ public final class Lexicon {
     private record Prefix(String key, Word word) {}
     private record ScoredWord(Word word, int score) {}
 
+    private record CoreResult(List<String> words, String autoCorrection, int bestEdit) {}
+
     private static final int INF = 1_000_000;
     private static final Pattern MARKS = Pattern.compile("\\p{M}+");
     private static final Pattern NON_LATIN = Pattern.compile("[^a-z]");
@@ -29,6 +31,9 @@ public final class Lexicon {
     private static final Map<String, String> FR_CONTRACTIONS = contractions(
             "j'ai j'avais j'aime j'étais j'espère c'est c'était d'accord d'ailleurs n'est "
             + "n'était s'il s'ils qu'il qu'ils qu'elle qu'elles qu'on aujourd'hui");
+    private static final Map<String, String> EN_AUTO_PROPER_CASE = buildEnglishProperCase();
+    private static final Map<String, String> FR_AUTO_PROPER_CASE = buildFrenchProperCase();
+    private static final Set<String> EN_PROPER_NOUN_BASES = buildEnglishProperBases();
     private static final int CORRECTION_RANK = 25_000;
     private static final int MAX_WORD_LEN = 24;
     private static final float[] QWERTY_X = new float[26];
@@ -205,24 +210,143 @@ public final class Lexicon {
 
     public Suggestions suggest(String input, float[] touchX, float[] touchY, float[] keyX, float[] keyY,
                                Set<String> personalWords) {
+        return suggest(input, touchX, touchY, keyX, keyY, personalWords, false, false);
+    }
+
+    public Suggestions suggest(String input, float[] touchX, float[] touchY, float[] keyX, float[] keyY,
+                               Set<String> personalWords, boolean properNoun, boolean french) {
         if (input == null || input.isEmpty()) return new Suggestions(List.of(), null);
-        String key = input.toLowerCase(Locale.ROOT);
-        if (key.length() < 2 || key.length() > MAX_WORD_LEN) return new Suggestions(List.of(), null);
-        if (input.length() > 1 && input.substring(1).codePoints().anyMatch(Character::isUpperCase)) {
+        String normalized = input.replace('’', '\'');
+        if (normalized.length() > 1 && normalized.substring(1).codePoints().anyMatch(Character::isUpperCase)) {
             return new Suggestions(List.of(), null);
         }
+
+        if (!french && normalized.length() >= 3 && normalized.toLowerCase(Locale.ROOT).endsWith("s'")) {
+            return new Suggestions(List.of(), null);
+        }
+
+        if (!french && normalized.length() >= 4 && normalized.toLowerCase(Locale.ROOT).endsWith("'s")) {
+            return suggestPossessive(normalized, touchX, touchY, keyX, keyY, personalWords, properNoun);
+        }
+
+        String key = normalized.toLowerCase(Locale.ROOT);
+        if (key.length() < 2 || key.length() > MAX_WORD_LEN) return new Suggestions(List.of(), null);
         if (personalWords != null && personalWords.contains(key)) {
             return new Suggestions(List.of(), null);
         }
         if (known.contains(key)) {
+            if (!french && properNoun && key.length() >= 4 && key.endsWith("s")) {
+                String stem = key.substring(0, key.length() - 1);
+                if (EN_PROPER_NOUN_BASES.contains(stem)) {
+                    return new Suggestions(List.of(applyProperCase(stem, false) + "'s"), null);
+                }
+            }
             return new Suggestions(List.of(), null);
         }
         if (!key.codePoints().allMatch(Character::isLetter)) {
             return new Suggestions(List.of(), null);
         }
+
+        if (!french && key.length() >= 4 && key.endsWith("s")) {
+            String stem = key.substring(0, key.length() - 1);
+            boolean knownStem = known.contains(stem)
+                    || (personalWords != null && personalWords.contains(stem))
+                    || EN_PROPER_NOUN_BASES.contains(stem);
+            if ((properNoun && knownStem) || EN_PROPER_NOUN_BASES.contains(stem)) {
+                String canonicalStem = applyProperCase(stem, false);
+                String possessive = canonicalStem + "'s";
+                return new Suggestions(List.of(possessive, canonicalStem), possessive);
+            }
+            if (properNoun) {
+                float[] sx = touchX != null && touchX.length >= stem.length()
+                        ? Arrays.copyOf(touchX, stem.length()) : null;
+                float[] sy = sx != null && touchY != null && touchY.length >= stem.length()
+                        ? Arrays.copyOf(touchY, stem.length()) : null;
+                CoreResult stemRes = suggestCore(stem, sx, sy, keyX, keyY, personalWords, true, false);
+                if (stemRes.autoCorrection() != null && stemRes.bestEdit() <= 1350
+                        && isProperNounBase(stemRes.autoCorrection(), false)) {
+                    String canonical = applyProperCase(stemRes.autoCorrection(), false);
+                    String possessive = canonical + "'s";
+                    return new Suggestions(List.of(possessive, canonical), possessive);
+                }
+                return new Suggestions(List.of(stem + "'s"), null);
+            }
+        }
+
+        CoreResult core = suggestCore(normalized, touchX, touchY, keyX, keyY, personalWords, properNoun, french);
+        var words = new ArrayList<String>(core.words().size());
+        for (String word : core.words()) {
+            String cased = applyProperCase(word, french);
+            if (!words.contains(cased)) words.add(cased);
+        }
+        String auto = core.autoCorrection() != null ? applyProperCase(core.autoCorrection(), french) : null;
+        return new Suggestions(List.copyOf(words), auto);
+    }
+
+    private Suggestions suggestPossessive(String normalized, float[] touchX, float[] touchY,
+                                          float[] keyX, float[] keyY, Set<String> personalWords, boolean properNoun) {
+        String base = normalized.substring(0, normalized.length() - 2);
+        String baseLower = base.toLowerCase(Locale.ROOT);
+        if (base.length() < 2 || base.length() > MAX_WORD_LEN
+                || !baseLower.codePoints().allMatch(Character::isLetter)) {
+            return new Suggestions(List.of(), null);
+        }
+        if (personalWords != null && personalWords.contains(baseLower)) {
+            return new Suggestions(List.of(), null);
+        }
+        if (known.contains(baseLower) || isProperNounBase(baseLower, false)) {
+            String proper = properCase(base, false);
+            if (proper != null) {
+                String possessive = proper + "'s";
+                return new Suggestions(List.of(possessive), possessive);
+            }
+            return new Suggestions(List.of(), null);
+        }
+
+        float[] bx = touchX != null && touchX.length >= base.length()
+                ? Arrays.copyOf(touchX, base.length()) : null;
+        float[] by = bx != null && touchY != null && touchY.length >= base.length()
+                ? Arrays.copyOf(touchY, base.length()) : null;
+        CoreResult baseRes = suggestCore(base, bx, by, keyX, keyY, personalWords, properNoun, false);
+        var words = new ArrayList<String>(baseRes.words().size());
+        for (String w : baseRes.words()) {
+            String possessive = applyProperCase(w, false) + "'s";
+            if (!words.contains(possessive)) words.add(possessive);
+        }
+        String auto = null;
+        if (baseRes.autoCorrection() != null) {
+            boolean properBase = isProperNounBase(baseRes.autoCorrection(), false);
+            boolean allowAuto;
+            if (properNoun) {
+                allowAuto = properBase && baseRes.bestEdit() <= 1350;
+            } else if (Character.isUpperCase(base.charAt(0))) {
+                allowAuto = baseRes.bestEdit() <= 1350 && (properBase || baseRes.bestEdit() <= 900);
+            } else {
+                allowAuto = true;
+            }
+            if (allowAuto) {
+                auto = applyProperCase(baseRes.autoCorrection(), false) + "'s";
+            }
+        }
+        return new Suggestions(List.copyOf(words), auto);
+    }
+
+    private CoreResult suggestCore(String input, float[] touchX, float[] touchY, float[] keyX, float[] keyY,
+                                   Set<String> personalWords, boolean properNoun, boolean french) {
+        String key = input.toLowerCase(Locale.ROOT);
+        if (key.length() < 2 || key.length() > MAX_WORD_LEN) return new CoreResult(List.of(), null, INF);
+        if (personalWords != null && personalWords.contains(key)) {
+            return new CoreResult(List.of(), null, INF);
+        }
+        if (known.contains(key)) {
+            return new CoreResult(List.of(), null, INF);
+        }
+        if (!key.codePoints().allMatch(Character::isLetter)) {
+            return new CoreResult(List.of(), null, INF);
+        }
         String query = fold(key);
         if (query.length() != key.length() || !NON_LATIN.matcher(query).replaceAll("").equals(query)) {
-            return new Suggestions(List.of(), null);
+            return new CoreResult(List.of(), null, INF);
         }
 
         float[] kx = keyX != null ? keyX : QWERTY_X;
@@ -271,6 +395,7 @@ public final class Lexicon {
 
         Word best0 = null, best1 = null, best2 = null;
         int score0 = Integer.MAX_VALUE, score1 = Integer.MAX_VALUE, score2 = Integer.MAX_VALUE;
+        int best0Edit = INF;
 
         int minWlen = Math.max(2, len - maxLenDiff);
         int maxWlen = Math.min(MAX_WORD_LEN, len + maxLenDiff);
@@ -302,6 +427,7 @@ public final class Lexicon {
                     }
                     best0 = w;
                     score0 = score;
+                    best0Edit = edit;
                 } else if (score < score1 && (best0 == null || !best0.text.equals(w.text))) {
                     if (best1 != null && !best1.text.equals(w.text)) {
                         best2 = best1;
@@ -324,6 +450,7 @@ public final class Lexicon {
         if (best2 != null) suggestions.add(best2.text);
 
         String collapsedAuto = null;
+        int collapsedEdit = INF;
         if (hasTripleRepeat(query)) {
             for (int limit = 2; limit >= 1; limit--) {
                 String collapsed = collapseRuns(query, limit);
@@ -332,14 +459,17 @@ public final class Lexicon {
                         if (suggestions.size() >= 3) suggestions.set(2, collapsed);
                         else suggestions.add(collapsed);
                     }
-                    if (collapsedAuto == null && query.length() - collapsed.length() <= 2) {
+                    int extra = query.length() - collapsed.length();
+                    if (collapsedAuto == null && extra <= 2) {
                         collapsedAuto = collapsed;
+                        collapsedEdit = extra * 650;
                     }
                 }
             }
         }
 
         String auto = null;
+        int autoEdit = best0Edit;
         if (len >= 3 && best0 != null && score0 <= autoScoreLimit) {
             boolean marginOk = score1 == Integer.MAX_VALUE
                     || (score1 - score0 >= autoMargin)
@@ -354,8 +484,12 @@ public final class Lexicon {
         }
         if (auto == null && collapsedAuto != null && len >= 3) {
             auto = collapsedAuto;
+            autoEdit = collapsedEdit;
         }
-        return new Suggestions(List.copyOf(suggestions), auto);
+        if (properNoun && auto != null && (!isProperNounBase(auto, french) || autoEdit > 1350)) {
+            auto = null;
+        }
+        return new CoreResult(List.copyOf(suggestions), auto, autoEdit);
     }
 
     private static boolean allowThreeLetterAuto(String query, Word word,
@@ -560,6 +694,90 @@ public final class Lexicon {
         if (input.length() > 1 && input.substring(1).codePoints().anyMatch(Character::isUpperCase)) return null;
         String lower = input.replace('’', '\'').toLowerCase(Locale.ROOT);
         return EN_CONTRACTION_SUGGESTIONS.get(lower);
+    }
+
+    public static String properCase(String input, boolean french) {
+        if (input == null || input.isEmpty()) return null;
+        if (input.length() > 1 && input.substring(1).codePoints().anyMatch(Character::isUpperCase)) {
+            return null;
+        }
+        String lower = input.toLowerCase(Locale.ROOT);
+        String canonical = (french ? FR_AUTO_PROPER_CASE : EN_AUTO_PROPER_CASE).get(lower);
+        return canonical != null && !canonical.equals(input) ? canonical : null;
+    }
+
+    public static boolean isProperNounBase(String word, boolean french) {
+        if (word == null || word.isEmpty()) return false;
+        String lower = word.toLowerCase(Locale.ROOT);
+        return french ? FR_AUTO_PROPER_CASE.containsKey(lower) : EN_PROPER_NOUN_BASES.contains(lower);
+    }
+
+    public static String applyProperCase(String word, boolean french) {
+        if (word == null || word.isEmpty()) return word;
+        String canonical = (french ? FR_AUTO_PROPER_CASE : EN_AUTO_PROPER_CASE).get(word.toLowerCase(Locale.ROOT));
+        return canonical != null ? canonical : word;
+    }
+
+    private static Map<String, String> buildEnglishProperCase() {
+        String[] entries = {
+                "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
+                "January", "February", "April", "June", "July", "August", "September", "October",
+                "November", "December",
+                "Canada", "Canadian", "Canadians", "Ontario", "Quebec", "Québec", "Alberta",
+                "Manitoba", "Saskatchewan", "Newfoundland", "Labrador", "Yukon", "Nunavut",
+                "Toronto", "Montreal", "Montréal", "Vancouver", "Ottawa", "Calgary", "Edmonton",
+                "Winnipeg", "Halifax", "Waterloo", "Mississauga", "Brampton", "Saskatoon", "Regina",
+                "America", "American", "Americans", "Europe", "European", "Asia", "Asian",
+                "Africa", "African", "Australia", "Australian", "Britain", "British",
+                "England", "Scotland", "Ireland", "France", "Germany", "Italy", "Spain",
+                "Japan", "China", "India", "Mexico", "Brazil", "London", "Paris", "Tokyo",
+                "Beijing", "Delhi", "Mumbai",
+                "English", "French", "Bangla", "Bengali", "Spanish", "German", "Arabic",
+                "Mandarin", "Hindi", "Japanese", "Korean",
+                "Christmas", "Halloween", "Thanksgiving", "Easter", "Ramadan", "Diwali", "Hanukkah",
+                "iPhone", "iPad", "iOS", "macOS", "MacBook", "AirPods", "Android", "Google",
+                "YouTube", "GitHub", "WhatsApp", "Instagram", "LinkedIn", "TikTok", "Netflix",
+                "Spotify", "Opaltype"
+        };
+        var map = new HashMap<String, String>(entries.length * 2);
+        for (String value : entries) {
+            map.put(value.toLowerCase(Locale.ROOT), value);
+        }
+        return Map.copyOf(map);
+    }
+
+    private static Map<String, String> buildFrenchProperCase() {
+        String[] entries = {
+                "Québec", "Montréal", "Canada", "Ontario", "Toronto", "Ottawa", "Vancouver",
+                "Calgary", "France", "Paris", "iPhone", "iPad", "iOS", "macOS", "Android",
+                "Google", "YouTube", "GitHub", "WhatsApp", "Opaltype"
+        };
+        var map = new HashMap<String, String>(entries.length * 2);
+        for (String value : entries) {
+            map.put(value.toLowerCase(Locale.ROOT), value);
+        }
+        map.put("quebec", "Québec");
+        map.put("montreal", "Montréal");
+        return Map.copyOf(map);
+    }
+
+    private static Set<String> buildEnglishProperBases() {
+        var bases = new HashSet<String>(EN_AUTO_PROPER_CASE.keySet());
+        String[] names = {
+                "sarah", "david", "michael", "emily", "daniel", "alex", "chris", "james", "john",
+                "robert", "william", "joseph", "thomas", "charles", "matthew", "anthony", "andrew",
+                "joshua", "kevin", "brian", "jason", "justin", "ryan", "nathan", "jacob", "adam",
+                "aaron", "eric", "kyle", "dylan", "tyler", "brandon", "patrick", "sean", "liam",
+                "noah", "ethan", "lucas", "oliver", "benjamin", "samuel", "gabriel", "alexander",
+                "nicholas", "sebastian", "jessica", "jennifer", "amanda", "ashley", "stephanie",
+                "melissa", "michelle", "nicole", "samantha", "lauren", "rachel", "hannah", "olivia",
+                "sophia", "emma", "ava", "mia", "chloe", "claire", "megan", "elizabeth",
+                "catherine", "katherine", "rebecca", "natalie", "abigail", "madison", "julia",
+                "julie", "anna", "maria", "laura", "lisa", "maya", "charlotte", "amelia",
+                "isabella", "evelyn", "elena", "zoe", "kate", "katie", "amy"
+        };
+        bases.addAll(Arrays.asList(names));
+        return Set.copyOf(bases);
     }
 
     private static Map<String, String> buildEnglishContractions() {
