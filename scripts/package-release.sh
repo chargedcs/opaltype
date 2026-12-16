@@ -87,7 +87,7 @@ cd "$scratch"
 "$tools/zipalign" -P 16 -f 4 "$scratch/Opaltype/$apk" aligned.apk
 if [ -n "$pass_file" ]; then
     bash "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$alias" \
-        --ks-pass "file:$pass_file" --key-pass "file:$pass_file" \
+        --ks-pass "file:$pass_file" \
         --v4-signing-enabled false --out "$name.apk" aligned.apk
 else
     bash "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$alias" \
