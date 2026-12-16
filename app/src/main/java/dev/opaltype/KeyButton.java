@@ -32,13 +32,13 @@ final class KeyButton extends Button {
         letter = true;
     }
 
-    void showGlyph(int icon, int color) {
+    void showGlyph(int icon, int colour) {
         if (glyphId == icon) return;
         glyphId = icon;
         glyph = getContext().getDrawable(icon);
         if (glyph != null) {
             glyph = glyph.mutate();
-            glyph.setTint(color);
+            glyph.setTint(colour);
         }
         setText("");
         invalidate();

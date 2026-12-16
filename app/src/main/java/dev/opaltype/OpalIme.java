@@ -224,9 +224,9 @@ public final class OpalIme extends InputMethodService {
 
     private void applyGlass(boolean enabled) {
         if (root == null) return;
-        var dialog = getWindow();
-        if (dialog == null || dialog.getWindow() == null) return;
-        var window = dialog.getWindow();
+        var dialogue = getWindow();
+        if (dialogue == null || dialogue.getWindow() == null) return;
+        var window = dialogue.getWindow();
         window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
         window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
         window.setBackgroundBlurRadius(enabled ? glass.dp(24) : 0);

@@ -21,8 +21,8 @@ public final class EngineBenchmark {
         }
         long start = System.nanoTime();
         var lexicon = new Lexicon(words);
-        long initialise = System.nanoTime() - start;
-        System.out.printf("%,d English words indexed in %.1f ms%n",words.size(),initialise / 1e6);
+        long initialize = System.nanoTime() - start;
+        System.out.printf("%,d English words indexed in %.1f ms%n",words.size(),initialize / 1e6);
         measure("prefix complete", () -> lexicon.complete("colo").size()
                 + lexicon.complete("colou").size() + lexicon.complete("the").size(), 3);
         measure("spelling", () -> lexicon.correction("cluod").length()

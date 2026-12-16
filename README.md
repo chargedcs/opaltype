@@ -15,7 +15,7 @@
   <a href="#performance">Performance</a> ·
   <a href="#build">Build</a> ·
   <a href="docs/development.md">Development</a> ·
-  <a href="#license">Licence</a>
+  <a href="#licence">Licence</a>
 </p>
 
 <p align="center">

@@ -126,7 +126,7 @@ public final class Smoke extends Instrumentation {
     private void checkTransfer(MediaShelf shelf, MediaShelf.Remote item, String mime, String magic)
             throws Exception {
         var remote = shelf.attachment(item, mime::equals);
-        check(remote != null && remote.title().contains(ReactionCatalog.CREDIT), "Attachment carries attribution");
+        check(remote != null && remote.title().contains(ReactionCatalogue.CREDIT), "Attachment carries attribution");
         byte[] online = readContent(remote);
         check(online.length > 100 && new String(online, 0, magic.length(),
                 java.nio.charset.StandardCharsets.US_ASCII).equals(magic), "Live content stream is " + mime);

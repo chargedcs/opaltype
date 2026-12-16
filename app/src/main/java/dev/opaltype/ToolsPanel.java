@@ -559,7 +559,7 @@ final class ToolsPanel extends LinearLayout {
             });
         } else {
             if (ime.media.configured()) message("Search KLIPY to find " + (stickers ? "stickers." : "GIFs."));
-            else message("Try laugh, wave, or happy. " + ReactionCatalog.CREDIT);
+            else message("Try laugh, wave, or happy. " + ReactionCatalogue.CREDIT);
         }
     }
 
@@ -585,12 +585,12 @@ final class ToolsPanel extends LinearLayout {
     private void showMedia(List<MediaShelf.Favourite> saved, List<MediaShelf.Remote> remote,
                            Map<String, MediaShelf.Remote> restored) {
         final int revision = version;
-        if (remote.stream().anyMatch(item -> !ReactionCatalog.downloadable(item.id())) || !restored.isEmpty()) {
+        if (remote.stream().anyMatch(item -> !ReactionCatalogue.downloadable(item.id())) || !restored.isEmpty()) {
             message("Powered by KLIPY");
         }
-        if (remote.stream().anyMatch(item -> ReactionCatalog.downloadable(item.id())) ||
-                saved.stream().anyMatch(item -> ReactionCatalog.downloadable(item.id()))) {
-            message(ReactionCatalog.CREDIT);
+        if (remote.stream().anyMatch(item -> ReactionCatalogue.downloadable(item.id())) ||
+                saved.stream().anyMatch(item -> ReactionCatalogue.downloadable(item.id()))) {
+            message(ReactionCatalogue.CREDIT);
         }
         LinearLayout row = null;
         int idx = 0;
@@ -759,7 +759,7 @@ final class ToolsPanel extends LinearLayout {
     }
 
     private void trackShare(MediaShelf.Remote remote) {
-        if (ReactionCatalog.downloadable(remote.id())) return;
+        if (ReactionCatalogue.downloadable(remote.id())) return;
         ime.mediaWorker.execute(() -> {
             try { ime.media.registerShare(remote); }
             catch (java.io.IOException ignored) { }

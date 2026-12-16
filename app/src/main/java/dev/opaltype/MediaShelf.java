@@ -49,7 +49,7 @@ final class MediaShelf {
     boolean configured() { return !prefs.getString("klipy", "").isBlank(); }
 
     List<Remote> search(String query, boolean sticker, boolean french) throws IOException, JSONException {
-        if (!configured()) return ReactionCatalog.search(context, query, sticker);
+        if (!configured()) return ReactionCatalogue.search(context, query, sticker);
         var params = api("search").appendQueryParameter("q", query)
                 .appendQueryParameter("contentfilter", "high").appendQueryParameter("limit", "18")
                 .appendQueryParameter("country", "CA").appendQueryParameter("locale", french ? "fr_CA" : "en_CA")
@@ -73,8 +73,8 @@ final class MediaShelf {
     }
 
     Uri resolveMedia(String id, String extension) throws IOException {
-        if (ReactionCatalog.downloadable(id)) {
-            Uri asset = ReactionCatalog.download(id, extension);
+        if (ReactionCatalogue.downloadable(id)) {
+            Uri asset = ReactionCatalogue.download(id, extension);
             if (asset == null) throw new IOException("Reaction format unavailable");
             return asset;
         }
@@ -91,7 +91,7 @@ final class MediaShelf {
     }
 
     void registerShare(Remote item) throws IOException {
-        if (ReactionCatalog.downloadable(item.id())) return;
+        if (ReactionCatalogue.downloadable(item.id())) return;
         HttpURLConnection connection = connect(api("registershare").appendQueryParameter("id", item.id()).build());
         try {
             int code = connection.getResponseCode();
@@ -136,14 +136,14 @@ final class MediaShelf {
                 }
             }
             if (list.size() >= 120) throw new IOException("Favourites is full");
-            if (!ReactionCatalog.downloadable(remote.id())) {
+            if (!ReactionCatalogue.downloadable(remote.id())) {
                 list.add(0, new Favourite(remote.id(), remote.title(), ""));
                 save(list);
                 return;
             }
         }
         String format = remote.id().endsWith("_gif") ? "gif" : "webp";
-        Uri asset = ReactionCatalog.download(remote.id(), format);
+        Uri asset = ReactionCatalogue.download(remote.id(), format);
         if (asset == null || !validMediaUrl(asset)) throw new IOException("Reaction unavailable");
         var connection = connect(asset);
         try (var input = connection.getInputStream()) {
@@ -197,7 +197,7 @@ final class MediaShelf {
                 case "image/jpeg" -> "jpg";
                 default -> throw new IOException("Choose a GIF, WebP, PNG or JPEG image");
             };
-            if (ReactionCatalog.downloadable(id) && !id.endsWith("_" + ext)) {
+            if (ReactionCatalogue.downloadable(id) && !id.endsWith("_" + ext)) {
                 throw new IOException("Reaction did not match the selected format");
             }
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0 ||
@@ -236,7 +236,7 @@ final class MediaShelf {
     }
 
     Attachment attachment(Favourite local) {
-        return new Attachment(MediaProvider.local(local.file()), ReactionCatalog.sourceLink(local.id()),
+        return new Attachment(MediaProvider.local(local.file()), ReactionCatalogue.sourceLink(local.id()),
                 attributedTitle(local.id(), local.title()), mime(local.file()));
     }
 
@@ -252,7 +252,7 @@ final class MediaShelf {
     }
 
     private String attributedTitle(String id, String title) {
-        return ReactionCatalog.downloadable(id) ? title + " · " + ReactionCatalog.CREDIT : title;
+        return ReactionCatalogue.downloadable(id) ? title + " · " + ReactionCatalogue.CREDIT : title;
     }
 
     Bitmap preview(Favourite favourite, Remote remote, int pixels) throws IOException {
@@ -310,7 +310,7 @@ final class MediaShelf {
             if (row == null) continue;
             String id = row.optString("id");
             var media = row.optJSONObject("media_formats");
-            if (!id.matches("[A-Za-z0-9_-]{1,128}") || ReactionCatalog.downloadable(id) || media == null) continue;
+            if (!id.matches("[A-Za-z0-9_-]{1,128}") || ReactionCatalogue.downloadable(id) || media == null) continue;
             var formats = new HashMap<String, Uri>();
             for (String ext : TYPES.keySet()) {
                 var file = remoteUrl(media, ext);
@@ -338,7 +338,7 @@ final class MediaShelf {
     }
 
     static boolean validMediaUrl(Uri uri) {
-        return secureUrl(uri) && (ReactionCatalog.validAsset(uri)
+        return secureUrl(uri) && (ReactionCatalogue.validAsset(uri)
                 || List.of("static.klipy.com", "static1.klipy.com", "static2.klipy.com").contains(uri.getHost()));
     }
 

@@ -94,8 +94,8 @@ final class Glass {
         return shape;
     }
 
-    private int pressed(int gray) {
-        int level = Math.max(0,Math.min(255,(gray & 0xff) + (dark ? 18 : -18)));
+    private int pressed(int grey) {
+        int level = Math.max(0,Math.min(255,(grey & 0xff) + (dark ? 18 : -18)));
         return 0xff000000 | level*0x010101;
     }
 

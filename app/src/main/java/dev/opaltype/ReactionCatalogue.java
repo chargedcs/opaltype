@@ -17,7 +17,7 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 /** A local search index for a curated set of Google's downloadable Noto reactions. */
-final class ReactionCatalog {
+final class ReactionCatalogue {
     static final String CREDIT = "Noto Emoji by Google · CC BY 4.0";
     private static final String CDN = "https://fonts.gstatic.com/s/e/notoemoji/latest/";
     private static final Pattern ID = Pattern.compile("noto_([a-f0-9]{4,6})_(gif|webp)");
@@ -25,7 +25,7 @@ final class ReactionCatalog {
     private static final Pattern ASSET = Pattern.compile(
             "/s/e/notoemoji/latest/[a-f0-9]{4,6}/(128\\.png|512\\.(gif|webp))");
 
-    private ReactionCatalog() {}
+    private ReactionCatalogue() {}
 
     static List<MediaShelf.Remote> search(Context context, String query, boolean sticker) throws IOException {
         String canonical = normalized(query);
