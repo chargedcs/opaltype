@@ -29,8 +29,9 @@ public final class Smoke extends Instrumentation {
             checkDictionary();
             checkBangla();
             checkMedia();
+            checkBackup();
             if (onlineMedia) checkLiveMedia();
-            report.putString("stream", "\nThemed launcher icon, FreeDict, Bangla, Unicode emoji, local GIF import and linked favourite checks passed.\n"
+            report.putString("stream", "\nThemed launcher icon, FreeDict, Bangla, Unicode emoji, local GIF import, rename, backup/restore and linked favourite checks passed.\n"
                     + (onlineMedia ? "Live Noto GIF and sticker downloads and favourite readback passed.\n" : ""));
             finish(Activity.RESULT_OK, report);
         } catch (Exception | AssertionError failure) {
@@ -100,6 +101,87 @@ public final class Smoke extends Instrumentation {
         } finally {
             if (saved != null) shelf.remove(saved);
             source.delete();
+        }
+    }
+
+    private void checkBackup() throws Exception {
+        var context = getTargetContext();
+        var prefs = context.getSharedPreferences("opaltype", android.content.Context.MODE_PRIVATE);
+        var learned = new LearnedDictionary(context);
+        var shelf = new MediaShelf(context);
+
+        File backupFile = File.createTempFile("opaltype-backup-test", ".zip", context.getCacheDir());
+        File badFile = File.createTempFile("opaltype-bad-backup", ".zip", context.getCacheDir());
+        File sourceGif = File.createTempFile("opaltype-backup-gif", ".gif", context.getCacheDir());
+        byte[] gif = Base64.decode("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", Base64.DEFAULT);
+        MediaShelf.Favourite saved = null;
+        try (var out = new FileOutputStream(sourceGif)) {
+            out.write(gif);
+        }
+        try {
+            // Seed settings, text replacement, learned word, and renamed local favourite.
+            prefs.edit().putBoolean("smart_punctuation", false).putString("appearance", "Dark").apply();
+            TextReplacements.save(prefs, "brb", "Be right back!");
+            learned.recordIgnoredCorrection("EN", "teh", "the");
+            learned.recordIgnoredCorrection("EN", "teh", "the");
+            learned.recordIgnoredCorrection("EN", "teh", "the");
+            saved = shelf.importFile(Uri.fromFile(sourceGif));
+            check(shelf.rename(saved.id(), saved.file(), "Tiny test reaction"), "Rename saved favourite");
+
+            try (var out = new FileOutputStream(backupFile)) {
+                var summary = BackupManager.exportBackup(context, out);
+                check(summary.favouriteFiles() >= 1, "Backup includes saved media file");
+            }
+
+            // Mutate/clear everything.
+            prefs.edit().putBoolean("smart_punctuation", true).putString("appearance", "Light").apply();
+            TextReplacements.remove(prefs, "brb");
+            learned.clearAll();
+            shelf.remove(saved);
+            saved = null;
+            check(!learned.isLearned("EN", "teh"), "Learned word cleared before restore");
+
+            // Restore and verify round-trip fidelity.
+            try (var in = new java.io.FileInputStream(backupFile)) {
+                BackupManager.restoreBackup(context, in);
+            }
+            check(!prefs.getBoolean("smart_punctuation", true), "Boolean preference restored");
+            check("Dark".equals(prefs.getString("appearance", "")), "String preference restored");
+            check(TextReplacements.list(prefs).stream()
+                    .anyMatch(e -> e.shortcut().equals("brb") && e.phrase().equals("Be right back!")),
+                    "Text replacement restored");
+            learned.reload();
+            check(learned.isLearned("EN", "teh"), "Learned word restored");
+            var restoredFav = shelf.favourites().stream()
+                    .filter(f -> f.title().equals("Tiny test reaction")).findFirst().orElseThrow();
+            saved = restoredFav;
+            try (var stream = context.getContentResolver().openInputStream(shelf.attachment(restoredFav).uri())) {
+                check(stream != null && Arrays.equals(stream.readAllBytes(), gif),
+                        "Restored favourite streams exact GIF bytes");
+            }
+
+            // Reject invalid zip-slip archive without corrupting state.
+            try (var zip = new java.util.zip.ZipOutputStream(new FileOutputStream(badFile))) {
+                zip.putNextEntry(new java.util.zip.ZipEntry("../evil.txt"));
+                zip.write("nope".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                zip.closeEntry();
+            }
+            boolean rejected = false;
+            try (var in = new java.io.FileInputStream(badFile)) {
+                BackupManager.restoreBackup(context, in);
+            } catch (java.io.IOException expected) {
+                rejected = true;
+            }
+            check(rejected, "Invalid backup archive rejected");
+            check("Dark".equals(prefs.getString("appearance", "")), "State intact after rejected backup");
+        } finally {
+            if (saved != null) shelf.remove(saved);
+            TextReplacements.remove(prefs, "brb");
+            learned.clearAll();
+            prefs.edit().remove("smart_punctuation").remove("appearance").apply();
+            backupFile.delete();
+            badFile.delete();
+            sourceGif.delete();
         }
     }
 

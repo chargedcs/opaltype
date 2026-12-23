@@ -26,6 +26,10 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
         <activity android:name=".MediaImportActivity" android:exported="false" />
+        <activity
+            android:name=".FavouritesActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
         <provider
             android:name=".MediaProvider"
             android:authorities="dev.opaltype.media"

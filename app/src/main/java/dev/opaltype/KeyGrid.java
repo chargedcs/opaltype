@@ -167,8 +167,8 @@ final class KeyGrid extends LinearLayout {
         var configuration = getResources().getConfiguration();
         landscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
         int portraitHeight = Math.max(36, Math.min(47, Math.round(configuration.screenWidthDp * .109f)));
-        int height = landscape ? 29 : portraitHeight;
-        rowMargin = landscape ? 3.5f : portraitHeight * .12f;
+        int height = landscape ? (search ? 23 : 29) : portraitHeight;
+        rowMargin = landscape ? (search ? 2.5f : 3.5f) : portraitHeight * .12f;
         setHandInset(0);
         int kind = inputType & InputType.TYPE_MASK_CLASS;
         if ((kind == InputType.TYPE_CLASS_NUMBER || kind == InputType.TYPE_CLASS_PHONE) && !search) {
@@ -176,12 +176,17 @@ final class KeyGrid extends LinearLayout {
             return;
         }
         if (kind == InputType.TYPE_CLASS_DATETIME && !search) {
+            int available = ime.standardContentHeightPx() - glass.dp(37);
+            int dtMargin = glass.dp(3);
+            int dtKeyH = Math.max(glass.dp(32), (available / 4) - 2 * dtMargin);
+            int dtDp = Math.max(28, Math.round(dtKeyH / Math.max(1f, getResources().getDisplayMetrics().density)));
+            rowMargin = 3f;
             String extra = "/0:-";
             for (String digits : List.of("123", "456", "789", extra)) {
                 var row = row(0);
-                digits.codePoints().forEach(cp -> ordinary(row, Character.toString(cp), height, 1));
-                if (digits.equals("789")) utility(row, "⌫", "Delete", height, 1, TouchModel.ROLE_DELETE, ime::delete);
-                if (digits.equals(extra)) enterKey(row, height, 1, false);
+                digits.codePoints().forEach(cp -> ordinary(row, Character.toString(cp), dtDp, 1));
+                if (digits.equals("789")) utility(row, "⌫", "Delete", dtDp, 1, TouchModel.ROLE_DELETE, ime::delete);
+                if (digits.equals(extra)) enterKey(row, dtDp, 1, false);
             }
             return;
         }
@@ -196,12 +201,12 @@ final class KeyGrid extends LinearLayout {
             var shift = glass.action("", "Shift", ime::shift);
             shift.setTag("shift");
             glass.styleKey(shift, false, false);
-            glass.rowItem(third, shift, height, modifier, rowMargin);
+            glass.rowItem(third, shift, height, modifier, 2.5f, rowMargin);
             shiftKey = shift;
             registerKey(shift, TouchModel.ROLE_SHIFT);
-            third.addView(new View(getContext()), glass.dp(landscape ? 12 : 7), 1);
+            third.addView(new View(getContext()), glass.dp(landscape ? 12 : 9), 1);
             "zxcvbnm".chars().forEach(cp -> ordinary(third, Character.toString(cp), height, 1));
-            third.addView(new View(getContext()), glass.dp(landscape ? 12 : 7), 1);
+            third.addView(new View(getContext()), glass.dp(landscape ? 12 : 9), 1);
             utility(third, "⌫", "Delete", height, modifier, TouchModel.ROLE_DELETE, ime::delete);
         } else {
             var first = row(0);
@@ -216,9 +221,9 @@ final class KeyGrid extends LinearLayout {
             int toggleSize = landscape ? 12 : 14;
             more.setTextSize(toggleSize);
             glass.font(more, 500, toggleSize);
-            if (!landscape) third.addView(new View(getContext()), glass.dp(7), 1);
+            if (!landscape) third.addView(new View(getContext()), glass.dp(9), 1);
             for (var symbol : List.of(".", ",", "?", "!", "'")) ordinary(third, symbol, height, 1.45f);
-            if (!landscape) third.addView(new View(getContext()), glass.dp(7), 1);
+            if (!landscape) third.addView(new View(getContext()), glass.dp(9), 1);
             utility(third, "⌫", "Delete", height, modifier, TouchModel.ROLE_DELETE, ime::delete);
         }
         var bottom = row(0);
@@ -249,17 +254,19 @@ final class KeyGrid extends LinearLayout {
         }
         enterKey(bottom, height, flank, search);
         if (landscape) {
-            if (!ime.privateInput()) landscapeControls(bottom);
+            if (!ime.privateInput() && !search) landscapeControls(bottom);
+        } else if (search) {
+            bottom.setPadding(bottom.getPaddingLeft(), 0, bottom.getPaddingRight(), glass.dp(12));
         } else {
             var controls = row(5);
             int bottomClearance = glass.dp(2);
             controls.setPadding(controls.getPaddingLeft(), 0, controls.getPaddingRight(), bottomClearance);
-            controls.setMinimumHeight(glass.dp(33) + bottomClearance);
+            controls.setMinimumHeight(glass.dp(36) + bottomClearance);
             accessoryRow = controls;
             if (!ime.privateInput()) {
-                glass.rowItem(controls, glass.icon(R.drawable.keyboard_emoji, "Emoji", ime::openEmoji), 33, 1, 0);
-                glass.rowItem(controls, new View(getContext()), 33, 4.2f, 0);
-                glass.rowItem(controls, microphone(), 33, 1, 0);
+                glass.rowItem(controls, glass.icon(R.drawable.keyboard_emoji, "Emoji", ime::openEmoji), 36, 1, 0);
+                glass.rowItem(controls, new View(getContext()), 36, 4.2f, 0);
+                glass.rowItem(controls, microphone(), 36, 1, 0);
             }
         }
         updateShift();
@@ -276,7 +283,7 @@ final class KeyGrid extends LinearLayout {
         var space = utility(row, "", "Space", height, weight, TouchModel.ROLE_SPACE, ime::space);
         space.setTag("spacebar");
         space.setGravity(Gravity.END | Gravity.BOTTOM);
-        space.setPaddingRelative(glass.dp(9), 0, glass.dp(9), glass.dp(4));
+        space.setPaddingRelative(glass.dp(9), 0, glass.dp(10), glass.dp(6));
         space.setIncludeFontPadding(false);
         space.setTextSize(10);
         space.setTextColor(glass.dark ? 0xffb3b3b3 : 0xff6d6d6d);
@@ -290,9 +297,18 @@ final class KeyGrid extends LinearLayout {
         boolean pin = (inputType & InputType.TYPE_MASK_VARIATION) == InputType.TYPE_NUMBER_VARIATION_PASSWORD;
         boolean signed = !phone && !pin && (inputType & InputType.TYPE_NUMBER_FLAG_SIGNED) != 0;
         boolean decimal = !phone && !pin && (inputType & InputType.TYPE_NUMBER_FLAG_DECIMAL) != 0;
-        int height = landscape ? 36 : Math.max(42, Math.min(51, Math.round(widthDp * .124f)));
-        rowMargin = landscape ? 2 : 3;
-        if (!landscape) addView(new View(getContext()), -1, glass.dp(10));
+        int totalH = ime.standardContentHeightPx();
+        float density = Math.max(1f, getResources().getDisplayMetrics().density);
+        String action = ime.enterLabel();
+        boolean hasAction = !"↵".equals(action);
+        int footerPx = (!landscape || hasAction) ? glass.dp(landscape ? 34 : 42) : 0;
+        int topPadPx = landscape ? glass.dp(4) : glass.dp(10);
+        int availRowsPx = Math.max(glass.dp(120), totalH - footerPx - topPadPx);
+        rowMargin = landscape ? 2f : 3f;
+        int marginPx = glass.dp(rowMargin);
+        int height = Math.max(landscape ? 28 : 40,
+                Math.round(((availRowsPx / 4f) - 2f * marginPx) / density));
+        if (topPadPx > 0) addView(new View(getContext()), -1, topPadPx);
         LinearLayout keys = null;
         for (int digit = 1; digit <= 9; digit++) {
             if (digit % 3 == 1) keys = row(0);
@@ -309,14 +325,12 @@ final class KeyGrid extends LinearLayout {
         }
         numberKey(bottom, 0, height, phone ? "+" : null);
         glass.settingsControl(utility(bottom, "⌫", "Delete", height, 1, TouchModel.ROLE_DELETE, ime::delete), false);
-        String action = ime.enterLabel();
-        boolean hasAction = !"↵".equals(action);
         if (!landscape || hasAction) {
             var footer = row(0);
-            footer.setMinimumHeight(glass.dp(landscape ? 34 : 44));
+            footer.setMinimumHeight(footerPx);
             numberFooter = footer;
             if (hasAction) {
-                footer.setGravity(Gravity.END | Gravity.TOP);
+                footer.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
                 var button = glass.action(action, null, ime::enter);
                 button.setPadding(glass.dp(14), 0, glass.dp(14), 0);
                 glass.settingsControl(button, false);

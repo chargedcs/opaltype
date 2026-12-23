@@ -25,7 +25,7 @@ The English and French keyboard lists start with regional overrides. Common word
 
 Use Android gesture navigation (the bottom gesture bar) for all device and emulator checks and screenshots. Confirm it is enabled before testing, including after a fresh emulator boot.
 
-The Android smoke runner opens the packaged bilingual dictionary, Bangla lexicon and emoji data, imports a synthetic GIF and reads back its shared URI, and checks that a synthetic KLIPY favourite stores a reference.
+The Android smoke runner opens the packaged bilingual dictionary, Bangla lexicon and emoji data, imports a synthetic GIF, renames it, reads back its shared URI, checks that a synthetic KLIPY favourite stores a reference, and verifies a full ZIP backup export/restore round-trip (including rejecting an invalid archive without altering existing state).
 
 ```sh
 ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest

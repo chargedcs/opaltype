@@ -8,8 +8,10 @@ import android.graphics.Typeface;
 import android.util.SparseArray;
 import android.view.View;
 import android.widget.ImageButton;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.view.Gravity;
@@ -71,36 +73,54 @@ final class Glass {
     void styleKey(View view, boolean utility, boolean selected) {
         int fill;
         if (selected) {
-            fill = dark ? 0xff5a5a5a : 0xffe6e6e6;
+            fill = dark ? 0xff5c5c60 : 0xffe6e6e9;
         } else if (utility) {
-            fill = dark ? 0xff434343 : 0xfffcfcfc;
+            fill = dark ? 0xff464649 : 0xffffffff;
         } else {
-            fill = dark ? 0xff454545 : 0xffffffff;
+            fill = dark ? 0xff464649 : 0xffffffff;
         }
-        int rim = selected ? (dark ? 0xff707070 : 0xffb0b0b0) : dark ? 0xff4c4c4c : 0xffe8e8e8;
-        float radius = utility ? 11 : 8.5f;
+        int rim = selected ? (dark ? 0xff6e6e74 : 0xffc6c6cc) : (dark ? 0x00000000 : 0x00000000);
+        float radius = utility ? 11f : 9.5f;
         var state = new StateListDrawable();
         state.addState(new int[]{android.R.attr.state_pressed},
-                keyFace(pressed(fill), rim, radius));
-        state.addState(new int[0], keyFace(fill, rim, radius));
+                keyFace(pressed(fill), rim, radius, true));
+        state.addState(new int[0], keyFace(fill, rim, radius, false));
         view.setBackground(state);
     }
 
-    private GradientDrawable keyFace(int fill, int rim, float radius) {
-        var shape = new GradientDrawable();
-        shape.setColor(fill);
-        shape.setCornerRadius(dp(radius));
-        shape.setStroke(dp(0.65f),rim);
-        return shape;
+    private Drawable keyFace(int fill, int rim, float radius, boolean isPressed) {
+        float corner = dp(radius);
+        var top = new GradientDrawable();
+        top.setColor(fill);
+        top.setCornerRadius(corner);
+        if (rim != 0) top.setStroke(dp(0.65f), rim);
+        if (isPressed) return top;
+        var lip = new GradientDrawable();
+        lip.setColor(dark ? 0x55000000 : 0x26000000);
+        lip.setCornerRadius(corner);
+        var layers = new LayerDrawable(new Drawable[]{lip, top});
+        int shadow = Math.max(1, dp(1f));
+        layers.setLayerInset(1, 0, 0, 0, shadow);
+        return layers;
     }
 
     private int pressed(int grey) {
-        int level = Math.max(0,Math.min(255,(grey & 0xff) + (dark ? 18 : -18)));
-        return 0xff000000 | level*0x010101;
+        int r = (grey >> 16) & 0xff;
+        int g = (grey >> 8) & 0xff;
+        int b = grey & 0xff;
+        int delta = dark ? 18 : -18;
+        r = Math.max(0, Math.min(255, r + delta));
+        g = Math.max(0, Math.min(255, g + delta));
+        b = Math.max(0, Math.min(255, b + delta));
+        return 0xff000000 | (r << 16) | (g << 8) | b;
     }
 
     GradientDrawable characterPreviewFace() {
-        return keyFace(dark ? 0xff454545 : 0xffffffff, dark ? 0xff4c4c4c : 0xffe8e8e8, 13.5f);
+        var shape = new GradientDrawable();
+        shape.setColor(dark ? 0xff464649 : 0xffffffff);
+        shape.setCornerRadius(dp(13.5f));
+        shape.setStroke(dp(0.65f), dark ? 0xff5a5a60 : 0xffd8d8dd);
+        return shape;
     }
 
     GradientDrawable popupFace() {
@@ -145,34 +165,48 @@ final class Glass {
 
     void searchCapsule(View view) {
         var shape = new GradientDrawable();
-        shape.setColor(dark ? 0xff2b2b2e : 0xffe4e4e7);
-        shape.setCornerRadius(dp(18));
-        shape.setStroke(dp(0.75f), dark ? 0xff3d3d42 : 0xffd2d2d7);
+        shape.setColor(dark ? 0xff2c2c30 : 0xffdcdce2);
+        shape.setCornerRadius(dp(19));
         view.setBackground(shape);
     }
 
     void capsulePill(View view, boolean filled) {
         var face = new GradientDrawable();
-        face.setCornerRadius(dp(18));
+        face.setCornerRadius(dp(19));
         face.setColor(dark ? 0xff38383c : 0xffffffff);
         if (filled) face.setStroke(dp(0.75f), dark ? 0xff4e4e54 : 0xffd4d4d9);
         var feedback = ColorStateList.valueOf(dark ? 0x22ffffff : 0x12000000);
         view.setBackground(new RippleDrawable(feedback, filled ? face : null, filled ? null : face));
     }
 
+    void circularPill(View view, boolean filled) {
+        var face = new GradientDrawable();
+        face.setShape(GradientDrawable.OVAL);
+        face.setColor(dark ? 0xff38383c : 0xffffffff);
+        if (filled) face.setStroke(dp(0.65f), dark ? 0xff4e4e54 : 0xffd8d8dd);
+        var feedback = ColorStateList.valueOf(dark ? 0x24ffffff : 0x14000000);
+        view.setBackground(new RippleDrawable(feedback, filled ? face : null, filled ? null : face));
+    }
+
+    void searchDismissPill(View view) {
+        var face = new GradientDrawable();
+        face.setShape(GradientDrawable.OVAL);
+        face.setColor(dark ? 0xff2c2c30 : 0xffdcdce2);
+        var feedback = ColorStateList.valueOf(dark ? 0x24ffffff : 0x14000000);
+        view.setBackground(new RippleDrawable(feedback, face, face));
+    }
+
     void segmentedTrack(View view) {
         var shape = new GradientDrawable();
-        shape.setColor(dark ? 0xff262629 : 0xffdcdce1);
-        shape.setCornerRadius(dp(19));
-        shape.setStroke(dp(0.75f), dark ? 0xff3b3b40 : 0xffceced4);
+        shape.setColor(dark ? 0xff2c2c2e : 0xffe2e2e7);
+        shape.setCornerRadius(dp(20));
         view.setBackground(shape);
     }
 
     void segmentedThumb(View view, boolean active) {
         var face = new GradientDrawable();
-        face.setCornerRadius(dp(16));
-        face.setColor(dark ? 0xff48484d : 0xffffffff);
-        if (active) face.setStroke(dp(0.75f), dark ? 0xff5a5a60 : 0xffd4d4d9);
+        face.setCornerRadius(dp(17));
+        face.setColor(dark ? 0xff636366 : 0xffffffff);
         var feedback = ColorStateList.valueOf(dark ? 0x1fffffff : 0x10000000);
         view.setBackground(new RippleDrawable(feedback, active ? face : null, active ? null : face));
         view.setElevation(active ? dp(1.5f) : 0f);
@@ -223,8 +257,12 @@ final class Glass {
     }
 
     void rowItem(LinearLayout row, View item, int height, float weight, float verticalMargin) {
+        rowItem(row, item, height, weight, 2, verticalMargin);
+    }
+
+    void rowItem(LinearLayout row, View item, int height, float weight, float horizontalMargin, float verticalMargin) {
         var params = new LinearLayout.LayoutParams(0, dp(height), weight);
-        params.setMargins(dp(2), dp(verticalMargin), dp(2), dp(verticalMargin));
+        params.setMargins(dp(horizontalMargin), dp(verticalMargin), dp(horizontalMargin), dp(verticalMargin));
         row.addView(item, params);
     }
 }

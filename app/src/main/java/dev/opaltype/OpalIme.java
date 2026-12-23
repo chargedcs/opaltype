@@ -440,6 +440,21 @@ public final class OpalIme extends InputMethodService {
         super.onDestroy();
     }
 
+    int standardContentHeightPx() {
+        var config = getResources().getConfiguration();
+        boolean landscape = config.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        int headerH = glass.dp(31) + 2 * glass.dp(3);
+        if (landscape) {
+            int rowH = glass.dp(29) + 2 * glass.dp(3.5f);
+            return headerH + 4 * rowH;
+        }
+        int portraitKeyH = Math.max(36, Math.min(47, Math.round(config.screenWidthDp * .109f)));
+        float rowMargin = portraitKeyH * .12f;
+        int rowH = glass.dp(portraitKeyH) + 2 * glass.dp(rowMargin);
+        int accessoryH = glass.dp(36) + glass.dp(2);
+        return headerH + 4 * rowH + accessoryH;
+    }
+
     int landscapeInset() {
         return Math.round(getResources().getDisplayMetrics().widthPixels * .075f);
     }
@@ -455,7 +470,7 @@ public final class OpalIme extends InputMethodService {
         int editorClass = editor == null ? InputType.TYPE_NULL : editor.inputType & InputType.TYPE_MASK_CLASS;
         boolean numberPad = !panel.isOpen()
                 && (editorClass == InputType.TYPE_CLASS_NUMBER || editorClass == InputType.TYPE_CLASS_PHONE);
-        boolean hidden = numberPad || panel.showingEmoji();
+        boolean hidden = numberPad || panel.showingEmoji() || panel.searching();
         header.setVisibility(hidden ? View.GONE : View.VISIBLE);
         if (hidden) return;
         if (panel.isOpen()) {
@@ -464,13 +479,8 @@ public final class OpalIme extends InputMethodService {
             var title = glass.text(panel.title(), 15.5f);
             glass.font(title, 620, 16);
             title.setLetterSpacing(-0.02f);
-            glass.rowItem(header, title, 34, 2.3f);
-            if (panel.searching()) {
-                var done = inlineAction("Done", "Hide search keyboard", 1f, panel::toggleSearch);
-                stylePanelHeaderPill(done);
-            } else {
-                glass.rowItem(header, new View(this), 33, 1f);
-            }
+            glass.rowItem(header, title, 31, 2.3f);
+            glass.rowItem(header, new View(this), 31, 1f);
             return;
         }
         if (sensitive) {
@@ -480,11 +490,12 @@ public final class OpalIme extends InputMethodService {
         if (noPersonalizedLearning) {
             glass.rowItem(header, new View(this), 31, .52f);
         } else {
-            inlineAction(rail ? "‹" : "◇", rail ? "Close tools" : "Open tools", .52f, () -> {
+            var railBtn = inlineAction(rail ? "‹" : "◇", rail ? "Close tools" : "Open tools", .52f, () -> {
                 rail = !rail;
                 drawHeader();
                 GlassMotion.appear(header, glass.dp(3));
             });
+            glass.settingsControl(railBtn, false);
         }
         if (rail && !noPersonalizedLearning) {
             inlineAction("Emoji", null, 1, () -> panel.open(ToolsPanel.Mode.EMOJI));
@@ -517,6 +528,13 @@ public final class OpalIme extends InputMethodService {
                 choice.setAutoSizeTextTypeUniformWithConfiguration(12, size, 1,
                         android.util.TypedValue.COMPLEX_UNIT_SP);
                 choice.setEllipsize(TextUtils.TruncateAt.END);
+                if (i < 2) {
+                    var sep = new View(this);
+                    sep.setBackgroundColor(glass.dark ? 0x22ffffff : 0x18000000);
+                    var sp = new LinearLayout.LayoutParams(Math.max(1, glass.dp(0.8f)), glass.dp(16));
+                    sp.gravity = Gravity.CENTER_VERTICAL;
+                    header.addView(sep, sp);
+                }
             }
             renderCandidates();
         }
@@ -534,7 +552,7 @@ public final class OpalIme extends InputMethodService {
         glass.font(button, 550, 14);
         button.setPadding(glass.dp(12), 0, glass.dp(12), 0);
         if (button.getLayoutParams() instanceof LinearLayout.LayoutParams params) {
-            params.height = glass.dp(33);
+            params.height = glass.dp(31);
             button.setLayoutParams(params);
         }
     }
@@ -583,34 +601,28 @@ public final class OpalIme extends InputMethodService {
     }
 
     private void animatePanel(int previousHeight, boolean keysArriving, boolean navigation) {
-        if (previousHeight == 0 || !root.isShown() || !ValueAnimator.areAnimatorsEnabled()) return;
-
+        if (!navigation || !root.isShown() || !ValueAnimator.areAnimatorsEnabled()) return;
         int revision = motionRevision;
         var tree = root.getViewTreeObserver();
         tree.addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
             @Override public boolean onPreDraw() {
                 if (tree.isAlive()) tree.removeOnPreDrawListener(this);
                 if (revision != motionRevision) return true;
-                int change = root.getHeight() - previousHeight;
-                if (!navigation && change == 0) return true;
-                if (!navigation) clearPanelMotion();
-                int rise = Math.max(0, change);
-                var clip = new Rect(0, 0, root.getWidth(), root.getHeight());
                 panelMotion = ValueAnimator.ofFloat(1f, 0f);
-                panelMotion.setDuration(245);
+                panelMotion.setDuration(165);
                 panelMotion.setInterpolator(GlassMotion.EASE);
                 panelMotion.addUpdateListener(animator -> {
                     float remaining = (float) animator.getAnimatedValue();
-                    float offset = Math.max(rise, glass.dp(8)) * remaining;
-                    header.setTranslationY(offset);
-                    panel.setTranslationY(offset);
-                    panel.setAlpha(1f - .21f * remaining);
-                    if (keysArriving) {
-                        keyArea.setTranslationY(glass.dp(28) * remaining);
-                        keyArea.setAlpha(1f - .45f * remaining);
+                    float offset = glass.dp(6) * remaining;
+                    header.setTranslationY(offset * 0.5f);
+                    if (panel.isShown()) {
+                        panel.setTranslationY(offset);
+                        panel.setAlpha(1f - 0.16f * remaining);
                     }
-                    clip.top = Math.round(rise * remaining);
-                    root.setClipBounds(clip.top > 0 ? clip : null);
+                    if (keysArriving) {
+                        keyArea.setTranslationY(glass.dp(10) * remaining);
+                        keyArea.setAlpha(1f - 0.25f * remaining);
+                    }
                 });
                 panelMotion.start();
                 return true;
@@ -638,8 +650,20 @@ public final class OpalIme extends InputMethodService {
     void refreshGrid() {
         if (grid == null) return;
         grid.clearNumbersGesture();
+        boolean open = panel.isOpen();
         boolean search = panel.searching();
-        keyArea.setVisibility(!panel.isOpen() || search ? View.VISIBLE : View.GONE);
+        if (open && !search) {
+            panel.setLayoutParams(new LinearLayout.LayoutParams(-1, 0, 1f));
+            keyArea.setVisibility(View.GONE);
+        } else if (open) {
+            panel.setLayoutParams(new LinearLayout.LayoutParams(-1, 0, 1f));
+            keyArea.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+            keyArea.setVisibility(View.VISIBLE);
+        } else {
+            panel.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+            keyArea.setLayoutParams(new LinearLayout.LayoutParams(-1, 0, 1f));
+            keyArea.setVisibility(View.VISIBLE);
+        }
         if (keyArea.getVisibility() == View.VISIBLE) layoutGrid(symbols, search);
         else cancelHandMotion();
     }
@@ -2193,6 +2217,12 @@ public final class OpalIme extends InputMethodService {
 
         KeyboardRoot(Context context) {
             super(context);
+        }
+
+        @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int exactHeight = standardContentHeightPx() + getPaddingTop() + getPaddingBottom();
+            super.onMeasure(widthMeasureSpec,
+                    View.MeasureSpec.makeMeasureSpec(exactHeight, View.MeasureSpec.EXACTLY));
         }
 
         @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {

@@ -35,8 +35,10 @@ final class ToolsPanel extends LinearLayout {
     private final LinearLayout tabs;
     private final HorizontalScrollView tabScroll;
     private final LinearLayout mediaBar;
+    private final SegmentedPillBar mediaSegmentBar;
     private final LinearLayout results;
     private final ScrollView scroll;
+    private final LinearLayout queryRow;
     private final LinearLayout queryCapsule;
     private final TextView queryView;
     private final ImageButton clearQuery;
@@ -44,7 +46,8 @@ final class ToolsPanel extends LinearLayout {
     private final LinearLayout emojiColumns;
     private final LinearLayout emojiCategories;
     private final LinearLayout emojiFooter;
-    private final View finishEmojiSearch;
+    private final ImageButton emojiMic;
+    private final ImageButton dismissSearch;
     private List<KeyboardData.Emoji> emojiMatches = List.of();
     private Map<String, List<KeyboardData.Emoji>> emojiTones = Map.of();
     private int emojiShown;
@@ -69,7 +72,7 @@ final class ToolsPanel extends LinearLayout {
         String saved = ime.prefs.getString("emoji_recents", "");
         if (!saved.isEmpty()) recentEmoji.addAll(List.of(saved.split("\t")));
         setOrientation(VERTICAL);
-        setPadding(glass.dp(2), 0, glass.dp(2), glass.dp(6));
+        setPadding(glass.dp(2), 0, glass.dp(2), glass.dp(2));
 
         tabs = new LinearLayout(ime);
         tabScroll = new HorizontalScrollView(ime);
@@ -80,7 +83,20 @@ final class ToolsPanel extends LinearLayout {
         mediaBar = new LinearLayout(ime);
         mediaBar.setOrientation(HORIZONTAL);
         mediaBar.setGravity(Gravity.CENTER_VERTICAL);
-        mediaBar.setPadding(glass.dp(4), glass.dp(3), glass.dp(4), glass.dp(3));
+        mediaBar.setPadding(glass.dp(4), glass.dp(3), glass.dp(4), glass.dp(5));
+        mediaSegmentBar = new SegmentedPillBar(glass, new String[]{"GIFs", "Stickers", "Favourites"}, 0, index -> {
+            if (index == 0) selectMedia(false, false);
+            else if (index == 1) selectMedia(false, true);
+            else selectMedia(true, false);
+        });
+        mediaBar.addView(mediaSegmentBar, new LayoutParams(0, glass.dp(34), 1));
+        var importBtn = glass.icon(R.drawable.ic_import, "Import", () -> ime.launch(MediaImportActivity.class));
+        importBtn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        importBtn.setPadding(glass.dp(7), glass.dp(7), glass.dp(7), glass.dp(7));
+        glass.circularPill(importBtn, true);
+        var importParams = new LayoutParams(glass.dp(34), glass.dp(34));
+        importParams.setMarginStart(glass.dp(8));
+        mediaBar.addView(importBtn, importParams);
         mediaBar.setVisibility(GONE);
         addView(mediaBar, -1, -2);
 
@@ -110,44 +126,37 @@ final class ToolsPanel extends LinearLayout {
         clearQuery.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         clearQuery.setPadding(glass.dp(5), glass.dp(5), glass.dp(5), glass.dp(5));
         clearQuery.setVisibility(GONE);
-        var clearParams = new LayoutParams(glass.dp(30), glass.dp(30));
+        var clearParams = new LayoutParams(glass.dp(28), glass.dp(28));
         clearParams.setMarginEnd(glass.dp(3));
         queryCapsule.addView(clearQuery, clearParams);
 
-        var queryRow = new LinearLayout(ime);
+        boolean landscape = getResources().getConfiguration().orientation ==
+                android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        int qHeight = glass.dp(landscape ? 30 : 34);
+        queryRow = new LinearLayout(ime);
         queryRow.setGravity(Gravity.CENTER_VERTICAL);
-        var capsuleParams = new LayoutParams(0, glass.dp(36), 1);
-        capsuleParams.setMargins(glass.dp(4), glass.dp(4), glass.dp(4), glass.dp(4));
+        var capsuleParams = new LayoutParams(0, qHeight, 1);
+        capsuleParams.setMargins(glass.dp(4), glass.dp(3), glass.dp(4), glass.dp(3));
         queryRow.addView(queryCapsule, capsuleParams);
-        finishEmojiSearch = glass.action("Done", "Hide search keyboard", this::toggleSearch);
-        glass.capsulePill(finishEmojiSearch, true);
-        if (finishEmojiSearch instanceof TextView doneLabel) {
-            doneLabel.setTextSize(13.5f);
-            glass.font(doneLabel, 550, 14);
-        }
-        var doneParams = new LayoutParams(glass.dp(62), glass.dp(34));
-        doneParams.setMarginEnd(glass.dp(4));
-        queryRow.addView(finishEmojiSearch, doneParams);
+        dismissSearch = glass.icon(R.drawable.ic_dock_close, "Close search", this::toggleSearch);
+        dismissSearch.setImageTintList(ColorStateList.valueOf(glass.ink));
+        dismissSearch.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        dismissSearch.setPadding(glass.dp(8), glass.dp(8), glass.dp(8), glass.dp(8));
+        glass.searchDismissPill(dismissSearch);
+        var dismissParams = new LayoutParams(qHeight, qHeight);
+        dismissParams.setMarginEnd(glass.dp(4));
+        queryRow.addView(dismissSearch, dismissParams);
         addView(queryRow, -1, -2);
 
-        scroll = new ScrollView(ime) {
-            @Override protected void onMeasure(int widthSpec, int heightSpec) {
-                int maximum = resultHeightLimit();
-                if (MeasureSpec.getMode(heightSpec) != MeasureSpec.UNSPECIFIED) {
-                    maximum = Math.min(maximum, MeasureSpec.getSize(heightSpec));
-                }
-                super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(maximum, MeasureSpec.AT_MOST));
-            }
-        };
+        scroll = new ScrollView(ime);
+        scroll.setFillViewport(true);
         scroll.setVerticalFadingEdgeEnabled(true);
         scroll.setFadingEdgeLength(glass.dp(10));
         results = new LinearLayout(ime);
         results.setOrientation(VERTICAL);
-        results.setPadding(0, glass.dp(3), 0, glass.dp(8));
+        results.setPadding(0, glass.dp(2), 0, glass.dp(4));
         scroll.addView(results, -1, -2);
-        var scrollParams = new LayoutParams(-1, -2);
-        scrollParams.bottomMargin = glass.dp(2);
-        addView(scroll, scrollParams);
+        addView(scroll, new LayoutParams(-1, 0, 1f));
 
         emojiScroll = new HorizontalScrollView(ime);
         emojiScroll.setHorizontalScrollBarEnabled(false);
@@ -158,23 +167,24 @@ final class ToolsPanel extends LinearLayout {
             }
         });
         emojiScroll.addView(emojiColumns, -2, -1);
-        addView(emojiScroll, -1, -2);
+        addView(emojiScroll, new LayoutParams(-1, 0, 1f));
 
         emojiCategories = new LinearLayout(ime);
-        addView(emojiCategories, -1, glass.dp(34));
+        emojiCategories.setGravity(Gravity.CENTER_VERTICAL);
+        addView(emojiCategories, -1, glass.dp(landscape ? 26 : 32));
         emojiFooter = new LinearLayout(ime);
-        boolean landscape = getResources().getConfiguration().orientation ==
-                android.content.res.Configuration.ORIENTATION_LANDSCAPE;
-        emojiFooter.setPadding(0, 0, 0, glass.dp(landscape ? 10 : 4));
+        emojiFooter.setGravity(Gravity.CENTER_VERTICAL);
+        emojiFooter.setPadding(glass.dp(5), 0, glass.dp(5), glass.dp(2));
         var letters = glass.action("ABC", "Return to typing", () -> open(Mode.NONE));
         glass.settingsControl(letters, false);
-        emojiFooter.addView(letters, glass.dp(54), -1);
-        emojiFooter.addView(new View(ime), new LayoutParams(0, -1, 1));
-        var delete = glass.action("", "Delete", ime::delete);
-        delete.showGlyph(R.drawable.keyboard_delete, glass.ink);
-        glass.settingsControl(delete, false);
-        emojiFooter.addView(delete, glass.dp(54), -1);
-        addView(emojiFooter, -1, glass.dp(39));
+        letters.setTextSize(14f);
+        glass.font(letters, 560, 14);
+        glass.rowItem(emojiFooter, letters, landscape ? 28 : 36, 1f, 0);
+        glass.rowItem(emojiFooter, new View(ime), landscape ? 28 : 36, 4.2f, 0);
+        emojiMic = glass.icon(R.drawable.keyboard_mic, "Dictation", ime::toggleSpeech);
+        emojiMic.setVisibility(ime.privateInput() ? GONE : VISIBLE);
+        glass.rowItem(emojiFooter, emojiMic, landscape ? 28 : 36, 1f, 0);
+        addView(emojiFooter, -1, glass.dp(landscape ? 28 : 36));
         setVisibility(GONE);
     }
 
@@ -222,6 +232,7 @@ final class ToolsPanel extends LinearLayout {
             favourites = false;
             stickers = false;
             page = 0;
+            mediaSegmentBar.setSelectedIndex(0, false);
             setVisibility(VISIBLE);
             render();
         });
@@ -244,9 +255,11 @@ final class ToolsPanel extends LinearLayout {
         if (!canSearch()) return;
         ime.transitionPanel(() -> {
             searching = !searching;
-            scroll.requestLayout();
             showQuery();
+            updateChromeVisibility();
             if (showingEmoji()) renderEmojiGrid();
+            else if (mode == Mode.MEDIA && searching) renderMediaSearchChips();
+            else if (mode == Mode.MEDIA) render();
         });
     }
 
@@ -315,12 +328,8 @@ final class ToolsPanel extends LinearLayout {
         final int request = ++version;
         scroll.scrollTo(0, 0);
         showQuery();
-        scroll.setVisibility(showingEmoji() ? GONE : VISIBLE);
-        emojiScroll.setVisibility(showingEmoji() ? VISIBLE : GONE);
-        tabScroll.setVisibility(showingEmoji() || mode == Mode.MEDIA ? GONE : VISIBLE);
-        mediaBar.setVisibility(mode == Mode.MEDIA ? VISIBLE : GONE);
+        updateChromeVisibility();
         tabs.removeAllViews();
-        mediaBar.removeAllViews();
         if (mode == Mode.CLIPBOARD || mode == Mode.MEDIA) results.removeAllViews();
         switch (mode) {
             case EMOJI -> emoji(request);
@@ -331,10 +340,44 @@ final class ToolsPanel extends LinearLayout {
         }
     }
 
-    private int resultHeightLimit() {
-        boolean landscape = getResources().getConfiguration().orientation ==
-                android.content.res.Configuration.ORIENTATION_LANDSCAPE;
-        return glass.dp(searching ? (landscape ? 76 : 118) : (landscape ? 182 : 274));
+    private void updateChromeVisibility() {
+        scroll.setVisibility(showingEmoji() ? GONE : VISIBLE);
+        emojiScroll.setVisibility(showingEmoji() ? VISIBLE : GONE);
+        tabScroll.setVisibility(showingEmoji() || mode == Mode.MEDIA || searching ? GONE : VISIBLE);
+        mediaBar.setVisibility(mode == Mode.MEDIA && !searching ? VISIBLE : GONE);
+        emojiCategories.setVisibility(showingEmoji() && !searching ? VISIBLE : GONE);
+        emojiFooter.setVisibility(showingEmoji() && !searching ? VISIBLE : GONE);
+        if (emojiMic != null) {
+            boolean listening = ime.isDictating();
+            emojiMic.setVisibility(ime.privateInput() ? GONE : VISIBLE);
+            emojiMic.setImageResource(listening ? R.drawable.keyboard_stop : R.drawable.keyboard_mic);
+            emojiMic.setContentDescription(listening ? "Stop dictation" : "Dictation");
+        }
+    }
+
+    private void renderMediaSearchChips() {
+        results.removeAllViews();
+        var strip = new HorizontalScrollView(ime);
+        strip.setHorizontalScrollBarEnabled(false);
+        var row = new LinearLayout(ime);
+        row.setOrientation(HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(glass.dp(4), glass.dp(1), glass.dp(4), glass.dp(1));
+        for (String term : List.of("laugh", "wave", "happy", "thanks", "thumbs up", "party")) {
+            var chip = glass.action(term, "Search " + term, () -> {
+                query.setLength(0);
+                query.append(term);
+                submit();
+            });
+            glass.capsulePill(chip, true);
+            chip.setTextSize(12.5f);
+            chip.setPadding(glass.dp(12), 0, glass.dp(12), 0);
+            var cp = new LayoutParams(-2, glass.dp(29));
+            cp.setMarginEnd(glass.dp(6));
+            row.addView(chip, cp);
+        }
+        strip.addView(row, -2, -2);
+        results.addView(strip, -1, -2);
     }
 
     private void replaceResults(Runnable content) {
@@ -346,11 +389,15 @@ final class ToolsPanel extends LinearLayout {
 
     void showQuery() {
         boolean searchable = canSearch();
+        queryRow.setVisibility(searchable ? VISIBLE : GONE);
         queryCapsule.setVisibility(searchable ? VISIBLE : GONE);
         clearQuery.setVisibility(searchable && query.length() > 0 ? VISIBLE : GONE);
-        finishEmojiSearch.setVisibility(showingEmoji() && searching ? VISIBLE : GONE);
-        emojiCategories.setVisibility(showingEmoji() && !searching ? VISIBLE : GONE);
-        emojiFooter.setVisibility(showingEmoji() && !searching ? VISIBLE : GONE);
+        dismissSearch.setVisibility(searchable && searching ? VISIBLE : GONE);
+        if (emojiMic != null) {
+            boolean listening = ime.isDictating();
+            emojiMic.setImageResource(listening ? R.drawable.keyboard_stop : R.drawable.keyboard_mic);
+            emojiMic.setContentDescription(listening ? "Stop dictation" : "Dictation");
+        }
         String hint = switch (mode) {
             case MEDIA -> ime.media.configured() ? "Search KLIPY" : stickers ? "Search stickers" : "Search GIFs";
             case DICTIONARY -> "Look up one word";
@@ -409,20 +456,39 @@ final class ToolsPanel extends LinearLayout {
     private void emoji(int request) {
         if (!searching) {
             emojiCategories.removeAllViews();
+            int badgeSize = glass.dp(getResources().getConfiguration().orientation ==
+                    android.content.res.Configuration.ORIENTATION_LANDSCAPE ? 22 : 26);
             for (int i = 0; i < GROUPS.size(); i++) {
                 String group = GROUPS.get(i);
+                boolean active = group.equals(emojiGroup);
                 var button = glass.action(GROUP_ICONS.get(i), group, () -> {
                     emojiGroup = group;
                     query.setLength(0);
                     render();
                 });
                 glass.settingsControl(button, false);
-                button.setTextSize(17);
-                button.setSelected(group.equals(emojiGroup));
-                if (button.isSelected()) glass.selectionPill(button, 1, 3);
-                button.setPadding(0, 0, 0, 0);
-                emojiCategories.addView(button, new LayoutParams(0, -1, 1));
+                button.setTextSize(15.5f);
+                button.setTextColor(active ? glass.ink : glass.dim);
+                button.setSelected(active);
+                if (active) {
+                    var circle = new GradientDrawable();
+                    circle.setShape(GradientDrawable.OVAL);
+                    circle.setColor(glass.dark ? 0xff46464a : 0xffd5d5da);
+                    var holder = new FrameLayout(ime);
+                    holder.addView(button, new FrameLayout.LayoutParams(badgeSize, badgeSize, Gravity.CENTER));
+                    button.setBackground(circle);
+                    button.setPadding(0, 0, 0, 0);
+                    emojiCategories.addView(holder, new LayoutParams(0, -1, 1));
+                } else {
+                    button.setPadding(0, 0, 0, 0);
+                    emojiCategories.addView(button, new LayoutParams(0, -1, 1));
+                }
             }
+            var delete = glass.action("", "Delete", ime::delete);
+            delete.showGlyph(R.drawable.keyboard_delete, glass.ink);
+            glass.settingsControl(delete, false);
+            delete.setPadding(0, 0, 0, 0);
+            emojiCategories.addView(delete, new LayoutParams(glass.dp(38), -1));
         }
         String search = query.toString().strip().toLowerCase(Locale.ROOT);
         String group = emojiGroup;
@@ -481,22 +547,39 @@ final class ToolsPanel extends LinearLayout {
         });
     }
 
-    private int emojiRows() { return searching ? 1 : 4; }
+    private int emojiRows() {
+        if (searching) return 1;
+        boolean landscape = getResources().getConfiguration().orientation ==
+                android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        return landscape ? 3 : 4;
+    }
 
     private int emojiCellHeight() {
-        var configuration = getResources().getConfiguration();
-        return glass.dp(configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-                ? 26 : Math.max(40, Math.min(49, Math.round(configuration.screenWidthDp * .12f))));
+        boolean landscape = getResources().getConfiguration().orientation ==
+                android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        int rows = emojiRows();
+        int available = emojiScroll.getHeight();
+        if (available <= 0) {
+            int total = ime.standardContentHeightPx();
+            int queryH = glass.dp(landscape ? 34 : 38);
+            int chromeH = searching ? glass.dp(landscape ? 112 : 200) : glass.dp(landscape ? 54 : 68);
+            available = Math.max(glass.dp(28), total - queryH - chromeH);
+        }
+        return Math.max(glass.dp(landscape ? 24 : 34), available / rows);
     }
 
     private void renderEmojiGrid() {
         emojiScroll.scrollTo(0, 0);
         emojiColumns.removeAllViews();
         emojiShown = 0;
-        var params = emojiScroll.getLayoutParams();
-        params.height = searching && query.toString().isBlank() ? 0 : emojiRows() * emojiCellHeight();
-        emojiScroll.setLayoutParams(params);
-        if (params.height == 0) return;
+        if (searching && query.toString().isBlank()) {
+            var hint = glass.text("Type to search emoji", 13.5f);
+            hint.setTextColor(glass.dim);
+            hint.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            hint.setPadding(glass.dp(16), 0, 0, 0);
+            emojiColumns.addView(hint, -2, -1);
+            return;
+        }
         if (emojiMatches.isEmpty()) {
             var empty = glass.text(query.length() == 0 ? "No recent emoji" : "No emoji found", 14);
             empty.setTextColor(glass.dim);
@@ -510,8 +593,11 @@ final class ToolsPanel extends LinearLayout {
     private void appendEmoji() {
         int rows = emojiRows();
         int height = emojiCellHeight();
+        boolean landscape = getResources().getConfiguration().orientation ==
+                android.content.res.Configuration.ORIENTATION_LANDSCAPE;
         int screenWidth = getResources().getConfiguration().screenWidthDp;
-        int width = glass.dp(Math.max(38, Math.min(height == glass.dp(26) ? 48 : 54, screenWidth / 7.7f)));
+        int width = glass.dp(Math.max(38, Math.min(landscape ? 48 : 52, screenWidth / 7.5f)));
+        int glyphSize = landscape ? 21 : (searching ? 24 : 28);
         int request = version;
         int end = Math.min(emojiShown + rows * 24, emojiMatches.size());
         while (emojiShown < end) {
@@ -540,7 +626,7 @@ final class ToolsPanel extends LinearLayout {
                         pickEmoji(selection.symbol());
                     });
                 }
-                button.setTextSize(height == glass.dp(26) ? 19 : 26);
+                button.setTextSize(glyphSize);
                 button.setIncludeFontPadding(false);
                 glass.settingsControl(button, false);
                 button.setPadding(0, 0, 0, 0);
@@ -586,23 +672,14 @@ final class ToolsPanel extends LinearLayout {
     }
 
     private void media(int request) {
-        var track = new LinearLayout(ime);
-        track.setOrientation(HORIZONTAL);
-        track.setGravity(Gravity.CENTER_VERTICAL);
-        track.setPadding(glass.dp(3), glass.dp(3), glass.dp(3), glass.dp(3));
-        glass.segmentedTrack(track);
-        mediaSegment(track, "GIFs", !favourites && !stickers, () -> selectMedia(false, false));
-        mediaSegment(track, "Stickers", !favourites && stickers, () -> selectMedia(false, true));
-        mediaSegment(track, "Favourites", favourites, () -> selectMedia(true, false));
-        mediaBar.addView(track, new LayoutParams(0, glass.dp(36), 1));
-
-        var importBtn = glass.icon(R.drawable.ic_import, "Import", () -> ime.launch(MediaImportActivity.class));
-        importBtn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        importBtn.setPadding(glass.dp(8), glass.dp(8), glass.dp(8), glass.dp(8));
-        glass.capsulePill(importBtn, true);
-        var importParams = new LayoutParams(glass.dp(36), glass.dp(36));
-        importParams.setMarginStart(glass.dp(8));
-        mediaBar.addView(importBtn, importParams);
+        if (searching) {
+            renderMediaSearchChips();
+            return;
+        }
+        int targetIndex = favourites ? 2 : (stickers ? 1 : 0);
+        if (mediaSegmentBar.selectedIndex() != targetIndex) {
+            mediaSegmentBar.setSelectedIndex(targetIndex, false);
+        }
 
         if (favourites) {
             var all = ime.media.favourites();
@@ -631,17 +708,6 @@ final class ToolsPanel extends LinearLayout {
             if (ime.media.configured()) message("Search KLIPY to find " + (stickers ? "stickers." : "GIFs."));
             else message("Try laugh, wave, or happy. " + ReactionCatalogue.CREDIT);
         }
-    }
-
-    private void mediaSegment(LinearLayout track, String label, boolean selected, Runnable action) {
-        var item = glass.action(label, null, action);
-        item.setSelected(selected);
-        item.setTextSize(13);
-        item.setTextColor(selected ? glass.ink : glass.dim);
-        glass.font(item, selected ? 590 : 490, 14);
-        glass.segmentedThumb(item, selected);
-        var params = new LayoutParams(0, -1, 1);
-        track.addView(item, params);
     }
 
     private void paginationFooter(int pages) {
@@ -785,7 +851,7 @@ final class ToolsPanel extends LinearLayout {
         starHit.addView(badge, badgeParams);
         stage.addView(starHit, new FrameLayout.LayoutParams(glass.dp(36), glass.dp(36), Gravity.TOP | Gravity.END));
 
-        card.addView(stage, new LayoutParams(-1, glass.dp(landscape ? 76 : 94)));
+        card.addView(stage, new LayoutParams(-1, glass.dp(landscape ? 56 : 82)));
 
         var caption = glass.text(title, 11.5f);
         caption.setTextColor(glass.dim);

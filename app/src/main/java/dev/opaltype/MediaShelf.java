@@ -162,6 +162,56 @@ final class MediaShelf {
         }
     }
 
+    boolean rename(String id, String file, String newTitle) {
+        String clean = sanitizeTitle(newTitle);
+        if (clean.isEmpty()) return false;
+        synchronized (LOCK) {
+            var list = favourites();
+            for (int i = 0; i < list.size(); i++) {
+                var item = list.get(i);
+                if (item.id().equals(id) && item.file().equals(file)) {
+                    list.set(i, new Favourite(item.id(), clean, item.file()));
+                    save(list);
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    boolean moveToTop(String id, String file) {
+        synchronized (LOCK) {
+            var list = favourites();
+            for (int i = 0; i < list.size(); i++) {
+                var item = list.get(i);
+                if (item.id().equals(id) && item.file().equals(file)) {
+                    if (i == 0) return false;
+                    list.remove(i);
+                    list.add(0, item);
+                    save(list);
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    static String cleanTitle(String raw, String ext) {
+        String base = sanitizeTitle(raw)
+                .replaceFirst("(?i)\\.(gif|webp|png|jpe?g)$", "")
+                .replaceAll("[_-]+", " ")
+                .replaceAll("\\s+", " ")
+                .strip();
+        if (base.isEmpty()) return "Imported " + ext.toUpperCase(java.util.Locale.ROOT);
+        return base.substring(0, Math.min(90, base.length()));
+    }
+
+    private static String sanitizeTitle(String raw) {
+        if (raw == null) return "";
+        String cleaned = raw.replaceAll("[\\p{Cntrl}]", "").strip();
+        return cleaned.substring(0, Math.min(90, cleaned.length()));
+    }
+
     Favourite importFile(Uri source) throws IOException {
         String name = "";
         try (var cursor = context.getContentResolver().query(source,
@@ -205,7 +255,9 @@ final class MediaShelf {
                 throw new IOException("Images must be at most 4096 × 4096 pixels");
             }
             String file = UUID.randomUUID() + "." + ext;
-            String name = title.isEmpty() ? "Imported " + ext.toUpperCase(java.util.Locale.ROOT) : title;
+            String name = ReactionCatalogue.downloadable(id)
+                    ? (title.isEmpty() ? "Reaction" : sanitizeTitle(title))
+                    : cleanTitle(title, ext);
             synchronized (LOCK) {
                 var list = favourites();
                 for (var favourite : list) {
