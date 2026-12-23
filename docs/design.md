@@ -4,7 +4,7 @@ Opaltype is an independent Android keyboard. The app draws its keycaps and icons
 
 ## Glass and layout
 
-Android's compositor supplies cross-window blur when available. The keyboard uses a uniform neutral tint over the blur in Light and Dark, with a matching opaque fill when blur is unavailable. The setup screen draws its own backdrop and card rims with AGSL on the hardware canvas and uses a solid fallback on the software canvas.
+Android's compositor supplies cross-window blur when available. The keyboard uses a uniform neutral tint over the blur in Light and Dark, with a matching opaque fill when blur is unavailable. The setup screen draws its own backdrop and card rims with AGSL on the hardware canvas, uses a floating frosted capsule dock with live edge refraction to switch between `Keyboard`, `Typing`, `Words`, and `Media`, fades scrolled content smoothly beneath the status bar, and matches the launch splash background and centred mark in both themes. Software canvases fall back to solid fills.
 
 The portrait keyboard uses consistent row spacing across normal text, email, URL and password fields. On the 720 px-wide Android 37 emulator, the key faces are 77 px high with 97 px between rows. With gesture navigation on that emulator, the last row ends 103 px above the navigation line. Landscape centres the letter rows and puts emoji and dictation beside the bottom row.
 
@@ -20,7 +20,7 @@ The number keypad uses three columns and adds decimal, phone and editor-action c
 
 ## Tools and motion
 
-Emoji, dictionary, GIFs and stickers open in place of the keys. Tapping a search field shows the typing grid beneath it. Empty states fit their hint text, and results expand the panel up to a scrollable limit. Done keeps the query when returning to browsing. Emoji supports category shortcuts and remembers the selected skin tone for a supported emoji.
+Emoji, dictionary, GIFs and stickers open in place of the keys. GIFs and stickers use a segmented `GIFs`, `Stickers`, and `Favourites` bar beside an import button, a capsule search field with a clear action, and a three-column rounded card grid with floating favourite badges and borderless captions. Tapping a search field shows the typing grid beneath it. Empty states fit their hint text, and results expand the panel up to a scrollable limit with a fading lower edge. Long-pressing an animated result opens a solid rounded preview popup. Done keeps the query when returning to browsing. Emoji supports category shortcuts and remembers the selected skin tone for a supported emoji.
 
 The keyboard stays visible during inline dictation. A search can show a draft as the recognizer returns partial results. Only the final transcript becomes part of the query. The on-device speech provider determines language and model availability.
 

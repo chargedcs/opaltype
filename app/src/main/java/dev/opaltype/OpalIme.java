@@ -459,11 +459,18 @@ public final class OpalIme extends InputMethodService {
         header.setVisibility(hidden ? View.GONE : View.VISIBLE);
         if (hidden) return;
         if (panel.isOpen()) {
-            inlineAction("‹  Keys", "Return to typing", 1f, () -> panel.open(ToolsPanel.Mode.NONE));
-            var title = glass.text(panel.title(), 16);
+            var back = inlineAction("‹  Keys", "Return to typing", 1f, () -> panel.open(ToolsPanel.Mode.NONE));
+            stylePanelHeaderPill(back);
+            var title = glass.text(panel.title(), 15.5f);
+            glass.font(title, 620, 16);
+            title.setLetterSpacing(-0.02f);
             glass.rowItem(header, title, 34, 2.3f);
-            if (panel.searching()) inlineAction("Done", "Hide search keyboard", 1f, panel::toggleSearch);
-            else glass.rowItem(header, new View(this), 31, 1f);
+            if (panel.searching()) {
+                var done = inlineAction("Done", "Hide search keyboard", 1f, panel::toggleSearch);
+                stylePanelHeaderPill(done);
+            } else {
+                glass.rowItem(header, new View(this), 33, 1f);
+            }
             return;
         }
         if (sensitive) {
@@ -519,6 +526,17 @@ public final class OpalIme extends InputMethodService {
         var button = glass.action(label, description, action);
         glass.rowItem(header, button, 31, weight);
         return button;
+    }
+
+    private void stylePanelHeaderPill(TextView button) {
+        glass.capsulePill(button, true);
+        button.setTextSize(13.5f);
+        glass.font(button, 550, 14);
+        button.setPadding(glass.dp(12), 0, glass.dp(12), 0);
+        if (button.getLayoutParams() instanceof LinearLayout.LayoutParams params) {
+            params.height = glass.dp(33);
+            button.setLayoutParams(params);
+        }
     }
 
     void transitionPanel(Runnable change) {

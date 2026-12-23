@@ -143,6 +143,41 @@ final class Glass {
         view.setBackground(shape);
     }
 
+    void searchCapsule(View view) {
+        var shape = new GradientDrawable();
+        shape.setColor(dark ? 0xff2b2b2e : 0xffe4e4e7);
+        shape.setCornerRadius(dp(18));
+        shape.setStroke(dp(0.75f), dark ? 0xff3d3d42 : 0xffd2d2d7);
+        view.setBackground(shape);
+    }
+
+    void capsulePill(View view, boolean filled) {
+        var face = new GradientDrawable();
+        face.setCornerRadius(dp(18));
+        face.setColor(dark ? 0xff38383c : 0xffffffff);
+        if (filled) face.setStroke(dp(0.75f), dark ? 0xff4e4e54 : 0xffd4d4d9);
+        var feedback = ColorStateList.valueOf(dark ? 0x22ffffff : 0x12000000);
+        view.setBackground(new RippleDrawable(feedback, filled ? face : null, filled ? null : face));
+    }
+
+    void segmentedTrack(View view) {
+        var shape = new GradientDrawable();
+        shape.setColor(dark ? 0xff262629 : 0xffdcdce1);
+        shape.setCornerRadius(dp(19));
+        shape.setStroke(dp(0.75f), dark ? 0xff3b3b40 : 0xffceced4);
+        view.setBackground(shape);
+    }
+
+    void segmentedThumb(View view, boolean active) {
+        var face = new GradientDrawable();
+        face.setCornerRadius(dp(16));
+        face.setColor(dark ? 0xff48484d : 0xffffffff);
+        if (active) face.setStroke(dp(0.75f), dark ? 0xff5a5a60 : 0xffd4d4d9);
+        var feedback = ColorStateList.valueOf(dark ? 0x1fffffff : 0x10000000);
+        view.setBackground(new RippleDrawable(feedback, active ? face : null, active ? null : face));
+        view.setElevation(active ? dp(1.5f) : 0f);
+    }
+
     TextView text(String label, float sp) {
         var text = new TextView(context);
         text.setText(label);
