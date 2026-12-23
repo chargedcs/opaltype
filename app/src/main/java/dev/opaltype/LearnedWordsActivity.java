@@ -2,7 +2,6 @@
 package dev.opaltype;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -13,7 +12,6 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import dev.opaltype.engine.LearningStore;
 
@@ -173,17 +171,14 @@ public final class LearnedWordsActivity extends Activity {
     }
 
     private void confirmDeleteAll() {
-        int style = glass.dark
-                ? android.R.style.Theme_Material_Dialog_Alert
-                : android.R.style.Theme_Material_Light_Dialog_Alert;
-        new AlertDialog.Builder(this, style)
-                .setTitle("Delete all learned words?")
-                .setMessage("Opaltype will forget all learned spellings and ignored correction counts.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Delete all", (dialog, which) -> {
+        new OpalDialog(this, glass)
+                .title("Delete all learned words?")
+                .message("Opaltype will forget all learned spellings and ignored correction counts.")
+                .button("Cancel", OpalDialog.Style.SECONDARY, null)
+                .button("Delete all", OpalDialog.Style.DESTRUCTIVE, () -> {
                     learned.clearAll();
                     renderEntries();
-                    Toast.makeText(this, "All learned words deleted", Toast.LENGTH_SHORT).show();
+                    OpalToast.show(this, "All learned words deleted");
                 })
                 .show();
     }

@@ -2,7 +2,6 @@
 package dev.opaltype;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
@@ -25,7 +24,6 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -35,6 +33,7 @@ import java.util.concurrent.Executors;
 
 /** Manages saved local and online favourites: browse, preview, rename, reorder, import, and delete. */
 public final class FavouritesActivity extends Activity {
+    private static final int REQ_IMPORT = 301;
     private Glass glass;
     private MediaShelf shelf;
     private TextView summaryView;
@@ -111,7 +110,7 @@ public final class FavouritesActivity extends Activity {
         headerRow.addView(back, new LinearLayout.LayoutParams(-2, glass.dp(40)));
         headerRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
         var importBtn = glass.action("Import", "Import a favourite image",
-                () -> startActivity(new Intent(this, MediaImportActivity.class)));
+                () -> startActivityForResult(new Intent(this, MediaImportActivity.class), REQ_IMPORT));
         glass.settingsControl(importBtn, true);
         importBtn.setPaddingRelative(glass.dp(16), 0, glass.dp(16), 0);
         headerRow.addView(importBtn, new LinearLayout.LayoutParams(-2, glass.dp(40)));
@@ -187,7 +186,7 @@ public final class FavouritesActivity extends Activity {
             var msg = description("Import a GIF, WebP, PNG, or JPEG from your device, or star a result while searching in the keyboard.");
             emptyCard.addView(msg, -1, -2);
             var add = glass.action("Import a favourite", null,
-                    () -> startActivity(new Intent(this, MediaImportActivity.class)));
+                    () -> startActivityForResult(new Intent(this, MediaImportActivity.class), REQ_IMPORT));
             glass.settingsControl(add, true);
             var addParams = new LinearLayout.LayoutParams(-1, glass.dp(46));
             addParams.topMargin = glass.dp(12);
@@ -290,17 +289,16 @@ public final class FavouritesActivity extends Activity {
         actions.addView(renameBtn, renameParams);
 
         if (globalIndex > 0) {
+            actions.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
             var topBtn = glass.action("Top", "Move " + item.title() + " to top", () -> {
                 shelf.moveToTop(item.id(), item.file());
-                Toast.makeText(this, "Moved to top", Toast.LENGTH_SHORT).show();
+                OpalToast.show(this, "Moved to top");
                 renderGrid();
             });
             glass.capsulePill(topBtn, true);
             topBtn.setTextSize(12f);
-            topBtn.setPadding(glass.dp(10), 0, glass.dp(10), 0);
-            var topParams = new LinearLayout.LayoutParams(-2, glass.dp(32));
-            topParams.setMarginStart(glass.dp(6));
-            actions.addView(topBtn, topParams);
+            topBtn.setPadding(glass.dp(12), 0, glass.dp(12), 0);
+            actions.addView(topBtn, new LinearLayout.LayoutParams(-2, glass.dp(32)));
         }
 
         actions.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
@@ -339,31 +337,49 @@ public final class FavouritesActivity extends Activity {
         return btn;
     }
 
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_IMPORT && resultCode == RESULT_OK && data != null) {
+            String status = data.getStringExtra(MediaImportActivity.EXTRA_STATUS);
+            if (status != null && !status.isEmpty()) OpalToast.show(this, status);
+            renderGrid();
+        }
+    }
+
     private void showPreviewDialog(MediaShelf.Favourite item) {
         if (item.file().isEmpty()) {
             showRenameDialog(item);
             return;
         }
-        var box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(glass.dp(18), glass.dp(16), glass.dp(18), glass.dp(8));
+        int radius = glass.dp(16);
+        var stage = new FrameLayout(this);
+        var stageBg = new GradientDrawable();
+        stageBg.setColor(glass.dark ? 0xff18181b : 0xfff0f0f4);
+        stageBg.setCornerRadius(radius);
+        stage.setBackground(stageBg);
+        stage.setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
+            }
+        });
+        stage.setClipToOutline(true);
         var image = new ImageView(this);
         image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        image.setPadding(glass.dp(8), glass.dp(8), glass.dp(8), glass.dp(8));
         image.setContentDescription(item.title());
-        box.addView(image, new LinearLayout.LayoutParams(-1, glass.dp(220)));
+        stage.addView(image, new FrameLayout.LayoutParams(-1, glass.dp(220)));
 
-        var dialog = new AlertDialog.Builder(this, dialogStyle())
-                .setTitle(item.title())
-                .setView(box)
-                .setNeutralButton("Rename", (d, w) -> showRenameDialog(item))
-                .setNegativeButton("Delete", (d, w) -> confirmDelete(item))
-                .setPositiveButton("Done", null)
-                .create();
-        dialog.setOnDismissListener(d -> {
-            if (image.getDrawable() instanceof AnimatedImageDrawable animated) animated.stop();
-            image.setImageDrawable(null);
-        });
-        dialog.show();
+        var dialog = new OpalDialog(this, glass)
+                .title(item.title())
+                .content(stage)
+                .button("Delete", OpalDialog.Style.DESTRUCTIVE, () -> confirmDelete(item))
+                .button("Rename", OpalDialog.Style.SECONDARY, () -> showRenameDialog(item))
+                .button("Done", OpalDialog.Style.PRIMARY, null)
+                .onDismiss(() -> {
+                    if (image.getDrawable() instanceof AnimatedImageDrawable animated) animated.stop();
+                    image.setImageDrawable(null);
+                })
+                .show();
 
         worker.execute(() -> {
             try {
@@ -378,33 +394,42 @@ public final class FavouritesActivity extends Activity {
     }
 
     private void showRenameDialog(MediaShelf.Favourite item) {
-        var wrapper = new FrameLayout(this);
-        int pad = glass.dp(20);
-        wrapper.setPadding(pad, glass.dp(8), pad, 0);
-        var input = new EditText(this);
-        input.setText(item.title());
-        input.setSelection(0, input.getText().length());
-        input.setHint("Favourite name");
-        input.setSingleLine(true);
-        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        input.setTextColor(glass.ink);
-        input.setHintTextColor(glass.dim);
-        input.setPadding(glass.dp(12), glass.dp(10), glass.dp(12), glass.dp(10));
-        glass.textField(input);
-        wrapper.addView(input, new FrameLayout.LayoutParams(-1, -2));
+        var box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        var input = OpalDialog.inputField(glass, item.title(), "Favourite name");
+        box.addView(input, new LinearLayout.LayoutParams(-1, -2));
 
-        new AlertDialog.Builder(this, dialogStyle())
-                .setTitle("Rename favourite")
-                .setView(wrapper)
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Save", (d, w) -> {
+        var error = glass.text("", 12.5f);
+        error.setTextColor(glass.dark ? 0xffff8a8a : 0xffb42323);
+        error.setGravity(Gravity.START);
+        error.setVisibility(View.GONE);
+        error.setPadding(glass.dp(4), glass.dp(6), glass.dp(4), 0);
+        box.addView(error, -1, -2);
+
+        input.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                if (error.getVisibility() == View.VISIBLE) error.setVisibility(View.GONE);
+            }
+        });
+
+        var holder = new OpalDialog[1];
+        holder[0] = new OpalDialog(this, glass)
+                .title("Rename favourite")
+                .content(box)
+                .focus(input)
+                .button("Cancel", OpalDialog.Style.SECONDARY, null)
+                .button("Save", OpalDialog.Style.PRIMARY, false, () -> {
                     String next = input.getText().toString().strip();
                     if (next.isEmpty()) {
-                        Toast.makeText(this, "Enter a name for this favourite", Toast.LENGTH_SHORT).show();
+                        error.setText("Enter a name for this favourite");
+                        error.setVisibility(View.VISIBLE);
                         return;
                     }
+                    holder[0].dismiss();
                     if (shelf.rename(item.id(), item.file(), next)) {
-                        Toast.makeText(this, "Favourite renamed", Toast.LENGTH_SHORT).show();
+                        OpalToast.show(this, "Favourite renamed");
                         renderGrid();
                     }
                 })
@@ -412,22 +437,16 @@ public final class FavouritesActivity extends Activity {
     }
 
     private void confirmDelete(MediaShelf.Favourite item) {
-        new AlertDialog.Builder(this, dialogStyle())
-                .setTitle("Delete “" + item.title() + "”?")
-                .setMessage("This removes the saved favourite from Opaltype.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Delete", (d, w) -> {
+        new OpalDialog(this, glass)
+                .title("Delete “" + item.title() + "”?")
+                .message("This removes the saved favourite from Opaltype.")
+                .button("Cancel", OpalDialog.Style.SECONDARY, null)
+                .button("Delete", OpalDialog.Style.DESTRUCTIVE, () -> {
                     shelf.remove(item);
-                    Toast.makeText(this, "Favourite removed", Toast.LENGTH_SHORT).show();
+                    OpalToast.show(this, "Favourite removed");
                     renderGrid();
                 })
                 .show();
-    }
-
-    private int dialogStyle() {
-        return glass.dark
-                ? android.R.style.Theme_Material_Dialog_Alert
-                : android.R.style.Theme_Material_Light_Dialog_Alert;
     }
 
     private static String formatLabel(MediaShelf.Favourite item) {

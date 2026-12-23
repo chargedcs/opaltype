@@ -1,6 +1,13 @@
 <resources>
     <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:colorPrimary">#EFEFF2</item>
         <item name="android:colorAccent">#BCBCBC</item>
+        <item name="android:colorControlActivated">#D8D8DE</item>
+        <item name="android:colorControlNormal">#909096</item>
+        <item name="android:colorControlHighlight">#28FFFFFF</item>
+        <item name="android:textColorHighlight">#33FFFFFF</item>
+        <item name="android:alertDialogTheme">@style/OpalAlertDialog</item>
+        <item name="android:dialogTheme">@style/OpalAlertDialog</item>
         <item name="android:windowBackground">#131313</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
@@ -8,5 +15,13 @@
         <item name="android:navigationBarColor">#131313</item>
         <item name="android:windowSplashScreenBackground">#131313</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/opaltype_splash_icon</item>
+    </style>
+    <style name="OpalAlertDialog" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorPrimary">#EFEFF2</item>
+        <item name="android:colorAccent">#EFEFF2</item>
+        <item name="android:colorControlActivated">#D8D8DE</item>
+        <item name="android:colorControlHighlight">#28FFFFFF</item>
+        <item name="android:textColorHighlight">#33FFFFFF</item>
+        <item name="android:windowBackground">#232326</item>
     </style>
 </resources>

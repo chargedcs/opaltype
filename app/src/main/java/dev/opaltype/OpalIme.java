@@ -389,6 +389,8 @@ public final class OpalIme extends InputMethodService {
     @Override public void onWindowShown() {
         super.onWindowShown();
         readClipboard();
+        String pending = OpalToast.consumeForIme();
+        if (pending != null && root != null) root.postDelayed(() -> toast(pending), 120);
     }
 
     @Override public void onFinishInputView(boolean finishingInput) {
@@ -399,6 +401,7 @@ public final class OpalIme extends InputMethodService {
         }
         if (grid != null) grid.dismissPopups();
         if (languagePopup != null) languagePopup.dismiss();
+        OpalToast.dismissIme();
         stopSpeech();
         clearSpacedWord();
         restoreTypingKeys();
@@ -426,6 +429,7 @@ public final class OpalIme extends InputMethodService {
         clearPanelMotion();
         cancelHandMotion();
         if (languagePopup != null) languagePopup.dismiss();
+        OpalToast.dismissIme();
         stopSpeech();
         clearCompanionReply();
         if (learned != null) learned.unregisterListener();
@@ -2209,7 +2213,7 @@ public final class OpalIme extends InputMethodService {
     }
 
     void toast(String message) {
-        android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show();
+        if (root != null && glass != null) OpalToast.showInIme(root, glass, message);
     }
 
     private final class KeyboardRoot extends LinearLayout {

@@ -4,7 +4,6 @@ package dev.opaltype;
 import android.Manifest;
 import android.animation.ValueAnimator;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -32,7 +31,6 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
-import android.widget.Toast;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 
@@ -49,6 +47,8 @@ public final class SetupActivity extends Activity {
     private static final int REQ_MIC = 101;
     private static final int REQ_EXPORT_BACKUP = 201;
     private static final int REQ_RESTORE_BACKUP = 202;
+    private static final int REQ_IMPORT = 301;
+    private static String pendingToast;
 
     private record SearchEntry(
             String title,
@@ -214,6 +214,7 @@ public final class SetupActivity extends Activity {
                 renderSearchResults(query);
             }
         });
+        dock.setId(R.id.settings_dock);
         var dockParams = new FrameLayout.LayoutParams(-1, dock.dockHeightPx(),
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         dockParams.bottomMargin = glass.dp(12);
@@ -274,6 +275,11 @@ public final class SetupActivity extends Activity {
         refreshMicStatus();
         refreshFavouritesCard();
         dock.post(dock::invalidateBackdrop);
+        if (pendingToast != null) {
+            String message = pendingToast;
+            pendingToast = null;
+            root.post(() -> OpalToast.showLong(this, message));
+        }
     }
 
     @Override protected void onSaveInstanceState(Bundle outState) {
@@ -556,7 +562,7 @@ public final class SetupActivity extends Activity {
             try {
                 startActivity(OfflineDictation.setupIntent(this));
             } catch (ActivityNotFoundException unavailable) {
-                Toast.makeText(this, "Open the Offline Voice Input project in a browser", Toast.LENGTH_SHORT).show();
+                OpalToast.show(this, "Open the Offline Voice Input project in a browser");
             }
         });
         indexAction("Microphone access", "Typing · Dictation", 1, "voice speech permission record audio mic", dictation, this::handleMicButton);
@@ -617,12 +623,12 @@ public final class SetupActivity extends Activity {
         manageFav.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.setup_chevron, 0);
         manageFav.setCompoundDrawableTintList(ColorStateList.valueOf(glass.dim));
         manageFav.setCompoundDrawablePadding(glass.dp(4));
-        action(favCard, "Import a favourite", () -> startActivity(new Intent(this, MediaImportActivity.class)));
+        action(favCard, "Import a favourite", () -> startActivityForResult(new Intent(this, MediaImportActivity.class), REQ_IMPORT));
 
         indexAction("Manage favourites", "Media · Saved favourites", 3, "rename browse delete reorder gif sticker", favCard,
                 () -> startActivity(new Intent(this, FavouritesActivity.class)));
         indexAction("Import a favourite", "Media · Saved favourites", 3, "upload add image gif webp png jpeg", favCard,
-                () -> startActivity(new Intent(this, MediaImportActivity.class)));
+                () -> startActivityForResult(new Intent(this, MediaImportActivity.class), REQ_IMPORT));
 
         var mediaCard = section(column, "GIFs and stickers");
         var note = description("Built-in reaction search works without a key. Add an optional KLIPY API key for live online search.");
@@ -632,7 +638,7 @@ public final class SetupActivity extends Activity {
         key.setText(prefs.getString("klipy", ""));
         action(mediaCard, "Save API key", () -> {
             prefs.edit().putString("klipy", key.getText().toString().strip()).apply();
-            Toast.makeText(this, "GIF search settings saved", Toast.LENGTH_SHORT).show();
+            OpalToast.show(this, "GIF search settings saved");
         });
         indexAction("KLIPY API key", "Media · GIFs and stickers", 3, "online search key token", mediaCard, null);
     }
@@ -649,7 +655,7 @@ public final class SetupActivity extends Activity {
     private void handleMicButton() {
         boolean granted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
         if (granted) {
-            Toast.makeText(this, "Microphone access is granted", Toast.LENGTH_SHORT).show();
+            OpalToast.show(this, "Microphone access is granted");
             openAppSettings();
             return;
         }
@@ -658,7 +664,7 @@ public final class SetupActivity extends Activity {
             prefs.edit().putBoolean(PREF_MIC_REQUESTED, true).apply();
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
         } else {
-            Toast.makeText(this, "Enable Microphone in Android app permissions", Toast.LENGTH_SHORT).show();
+            OpalToast.show(this, "Enable Microphone in Android app permissions");
             openAppSettings();
         }
     }
@@ -668,7 +674,7 @@ public final class SetupActivity extends Activity {
             startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                     Uri.fromParts("package", getPackageName(), null)));
         } catch (ActivityNotFoundException unavailable) {
-            Toast.makeText(this, "Open Android Settings → Apps → Opaltype", Toast.LENGTH_SHORT).show();
+            OpalToast.show(this, "Open Android Settings → Apps → Opaltype");
         }
     }
 
@@ -678,11 +684,11 @@ public final class SetupActivity extends Activity {
         refreshMicStatus();
         boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
         if (granted) {
-            Toast.makeText(this, "Microphone access granted", Toast.LENGTH_SHORT).show();
+            OpalToast.show(this, "Microphone access granted");
         } else if (!shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
-            Toast.makeText(this, "Microphone denied — tap again to open app settings", Toast.LENGTH_LONG).show();
+            OpalToast.showLong(this, "Microphone denied — tap again to open app settings");
         } else {
-            Toast.makeText(this, "Microphone permission is needed for dictation", Toast.LENGTH_SHORT).show();
+            OpalToast.show(this, "Microphone permission is needed for dictation");
         }
     }
 
@@ -762,14 +768,11 @@ public final class SetupActivity extends Activity {
     }
 
     private void confirmRestoreBackup() {
-        int style = glass.dark
-                ? android.R.style.Theme_Material_Dialog_Alert
-                : android.R.style.Theme_Material_Light_Dialog_Alert;
-        new AlertDialog.Builder(this, style)
-                .setTitle("Restore backup?")
-                .setMessage("This replaces your current settings, text replacements, learned words, and saved favourites with the selected archive.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Choose file", (d, w) -> {
+        new OpalDialog(this, glass)
+                .title("Restore backup?")
+                .message("This replaces your current settings, text replacements, learned words, and saved favourites with the selected archive.")
+                .button("Cancel", OpalDialog.Style.SECONDARY, null)
+                .button("Choose file", OpalDialog.Style.PRIMARY, () -> {
                     var intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
                             .addCategory(Intent.CATEGORY_OPENABLE)
                             .setType("*/*")
@@ -781,7 +784,14 @@ public final class SetupActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        if (resultCode != RESULT_OK || data == null) return;
+        if (requestCode == REQ_IMPORT) {
+            String status = data.getStringExtra(MediaImportActivity.EXTRA_STATUS);
+            if (status != null && !status.isEmpty()) OpalToast.show(this, status);
+            refreshFavouritesCard();
+            return;
+        }
+        if (data.getData() == null) return;
         Uri uri = data.getData();
         if (requestCode == REQ_EXPORT_BACKUP) {
             worker.execute(() -> {
@@ -795,7 +805,7 @@ public final class SetupActivity extends Activity {
                     message = error.getMessage() == null ? "Backup export failed" : error.getMessage();
                 }
                 final String statusText = message;
-                runOnUiThread(() -> Toast.makeText(this, statusText, Toast.LENGTH_LONG).show());
+                runOnUiThread(() -> OpalToast.showLong(this, statusText));
             });
         } else if (requestCode == REQ_RESTORE_BACKUP) {
             worker.execute(() -> {
@@ -813,10 +823,12 @@ public final class SetupActivity extends Activity {
                 final boolean succeeded = ok;
                 final String statusText = message;
                 runOnUiThread(() -> {
-                    Toast.makeText(this, statusText, Toast.LENGTH_LONG).show();
                     if (succeeded) {
+                        pendingToast = statusText;
                         learned.reload();
                         recreate();
+                    } else {
+                        OpalToast.showLong(this, statusText);
                     }
                 });
             });
@@ -840,17 +852,14 @@ public final class SetupActivity extends Activity {
     }
 
     private void confirmClearLearned() {
-        int style = glass.dark
-                ? android.R.style.Theme_Material_Dialog_Alert
-                : android.R.style.Theme_Material_Light_Dialog_Alert;
-        new AlertDialog.Builder(this, style)
-                .setTitle("Delete all learned words?")
-                .setMessage("Opaltype will forget all learned spellings and ignored correction counts.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Delete all", (dialog, which) -> {
+        new OpalDialog(this, glass)
+                .title("Delete all learned words?")
+                .message("Opaltype will forget all learned spellings and ignored correction counts.")
+                .button("Cancel", OpalDialog.Style.SECONDARY, null)
+                .button("Delete all", OpalDialog.Style.DESTRUCTIVE, () -> {
                     learned.clearAll();
                     refreshLearnedSummary();
-                    Toast.makeText(this, "All learned words deleted", Toast.LENGTH_SHORT).show();
+                    OpalToast.show(this, "All learned words deleted");
                 })
                 .show();
     }

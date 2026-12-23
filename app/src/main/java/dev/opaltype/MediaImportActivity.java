@@ -4,9 +4,11 @@ package dev.opaltype;
 import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
-import android.widget.Toast;
 
 public final class MediaImportActivity extends Activity {
+    static final String EXTRA_STATUS = "status";
+    static final String EXTRA_TARGET_IME = "target_ime";
+
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         if (state == null) startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
@@ -31,7 +33,11 @@ public final class MediaImportActivity extends Activity {
             }
             final String status = message;
             runOnUiThread(() -> {
-                Toast.makeText(this, status, Toast.LENGTH_SHORT).show();
+                if (getIntent().getBooleanExtra(EXTRA_TARGET_IME, false)) {
+                    OpalToast.queueForIme(status);
+                } else {
+                    setResult(RESULT_OK, new Intent().putExtra(EXTRA_STATUS, status));
+                }
                 finish();
             });
         }, "opaltype-import").start();

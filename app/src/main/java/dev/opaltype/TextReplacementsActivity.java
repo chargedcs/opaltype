@@ -2,7 +2,6 @@
 package dev.opaltype;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.text.InputType;
@@ -16,7 +15,6 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.util.List;
 
@@ -133,7 +131,7 @@ public final class TextReplacementsActivity extends Activity {
     private void saveShortcut() {
         String word = TextReplacements.normalizeShortcut(shortcutField.getText().toString());
         if (!TextReplacements.isValidShortcut(word)) {
-            Toast.makeText(this, "Use one word for the shortcut", Toast.LENGTH_SHORT).show();
+            OpalToast.show(this, "Use one word for the shortcut");
             return;
         }
         String text = phraseField.getText().toString().strip();
@@ -141,7 +139,7 @@ public final class TextReplacementsActivity extends Activity {
         shortcutField.setText("");
         phraseField.setText("");
         renderEntries();
-        Toast.makeText(this, text.isEmpty() ? "Shortcut removed" : "Shortcut saved", Toast.LENGTH_SHORT).show();
+        OpalToast.show(this, text.isEmpty() ? "Shortcut removed" : "Shortcut saved");
     }
 
     private void renderEntries() {
@@ -214,17 +212,14 @@ public final class TextReplacementsActivity extends Activity {
     }
 
     private void confirmDeleteAll() {
-        int style = glass.dark
-                ? android.R.style.Theme_Material_Dialog_Alert
-                : android.R.style.Theme_Material_Light_Dialog_Alert;
-        new AlertDialog.Builder(this, style)
-                .setTitle("Delete all text replacements?")
-                .setMessage("Opaltype will remove all saved shortcuts and replacement phrases.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Delete all", (dialog, which) -> {
+        new OpalDialog(this, glass)
+                .title("Delete all text replacements?")
+                .message("Opaltype will remove all saved shortcuts and replacement phrases.")
+                .button("Cancel", OpalDialog.Style.SECONDARY, null)
+                .button("Delete all", OpalDialog.Style.DESTRUCTIVE, () -> {
                     TextReplacements.clearAll(prefs);
                     renderEntries();
-                    Toast.makeText(this, "All text replacements deleted", Toast.LENGTH_SHORT).show();
+                    OpalToast.show(this, "All text replacements deleted");
                 })
                 .show();
     }

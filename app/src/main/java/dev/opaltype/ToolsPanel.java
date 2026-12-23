@@ -90,7 +90,10 @@ final class ToolsPanel extends LinearLayout {
             else selectMedia(true, false);
         });
         mediaBar.addView(mediaSegmentBar, new LayoutParams(0, glass.dp(34), 1));
-        var importBtn = glass.icon(R.drawable.ic_import, "Import", () -> ime.launch(MediaImportActivity.class));
+        var importBtn = glass.icon(R.drawable.ic_import, "Import", () -> ime.startActivity(
+                new android.content.Intent(ime, MediaImportActivity.class)
+                        .putExtra(MediaImportActivity.EXTRA_TARGET_IME, true)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)));
         importBtn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         importBtn.setPadding(glass.dp(7), glass.dp(7), glass.dp(7), glass.dp(7));
         glass.circularPill(importBtn, true);
